@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, afterEach, beforeEach, describe, it, mock } from "node:test";
-import { run } from "../src/main.js";
+import { run, useProxyFromEnv } from "../src/main.js";
 import { KEY, RUN_ENV, captureStdout, mergedPullRequestPayload, pushPayload } from "./helpers.js";
 
 const dir = mkdtempSync(join(tmpdir(), "ilert-action-test-"));
@@ -47,7 +47,17 @@ describe("run", () => {
     assert.equal(sent.summary, "octocat pushed branch main from octo-org/octo-repo");
     assert.match(sent.customDetails.githubActionVersion, /^\d+\.\d+\.\d+$/);
     assert.match(output, new RegExp(`::add-mask::${KEY}`));
-    assert.match(output, /Deployment response: 202/);
+    assert.match(output, /ilert accepted the deployment event \(HTTP 202\)\./);
+  });
+
+  it("does not log the response body", async () => {
+    globalThis.fetch = async () => new Response("accepted\n::warning title=injected::from the response body", { status: 202 });
+
+    const output = await captureStdout(() => run({ env: envFor("push", pushPayload()) }));
+
+    assert.equal(process.exitCode, undefined);
+    assert.doesNotMatch(output, /^::warning/m);
+    assert.doesNotMatch(output, /injected/);
   });
 
   it("sends a merged pull request", async () => {
@@ -110,5 +120,48 @@ describe("run", () => {
     assert.equal(process.exitCode, 1);
     assert.equal(fetch.mock.callCount(), 0);
     assert.match(output, /::error::Input required and not supplied: integration-key/);
+  });
+});
+
+describe("useProxyFromEnv", () => {
+  const proxy = { HTTPS_PROXY: "http://proxy.example.com:3128" };
+
+  it("does nothing without a proxy variable", async () => {
+    const setGlobalProxy = mock.fn();
+
+    const output = await captureStdout(async () => useProxyFromEnv({}, { setGlobalProxy, execArgv: [] }));
+
+    assert.equal(setGlobalProxy.mock.callCount(), 0);
+    assert.equal(output, "");
+  });
+
+  it("applies the proxy variables at runtime", async () => {
+    const setGlobalProxy = mock.fn();
+
+    await captureStdout(async () => useProxyFromEnv(proxy, { setGlobalProxy, execArgv: [] }));
+
+    assert.equal(setGlobalProxy.mock.callCount(), 1);
+    assert.deepEqual(setGlobalProxy.mock.calls[0].arguments[0], proxy);
+  });
+
+  for (const [name, env, execArgv] of [
+    ["NODE_USE_ENV_PROXY=1", { ...proxy, NODE_USE_ENV_PROXY: "1" }, []],
+    ["--use-env-proxy in NODE_OPTIONS", { ...proxy, NODE_OPTIONS: "--max-old-space-size=512 --use-env-proxy" }, []],
+    ["--use-env-proxy on the command line", proxy, ["--use-env-proxy"]]
+  ]) {
+    it(`leaves the proxy to Node.js with ${name}`, async () => {
+      const setGlobalProxy = mock.fn();
+
+      const output = await captureStdout(async () => useProxyFromEnv(env, { setGlobalProxy, execArgv }));
+
+      assert.equal(setGlobalProxy.mock.callCount(), 0);
+      assert.equal(output, "");
+    });
+  }
+
+  it("warns when Node.js cannot apply the proxy at runtime", async () => {
+    const output = await captureStdout(async () => useProxyFromEnv(proxy, { setGlobalProxy: null, execArgv: [] }));
+
+    assert.match(output, /^::warning::A proxy is configured, but Node\.js .* cannot apply it at runtime\./m);
   });
 });

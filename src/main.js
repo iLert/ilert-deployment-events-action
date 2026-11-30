@@ -22,14 +22,25 @@ function readGitHubContext(env = process.env) {
   return { eventName: env.GITHUB_EVENT_NAME, payload };
 }
 
-// Node's fetch ignores HTTP(S)_PROXY unless told to use them. Node 24.14 and
-// later (bundled with runner v2.333.0 and later) can switch that on at runtime.
-function useProxyFromEnv(env) {
+const defaultSetGlobalProxy = typeof http.setGlobalProxyFromEnv === "function"
+  ? (env) => http.setGlobalProxyFromEnv(env)
+  : undefined;
+
+// Node's fetch ignores HTTP(S)_PROXY unless told to use them, either at startup
+// (NODE_USE_ENV_PROXY=1 or --use-env-proxy) or, from Node 24.14 on (bundled with
+// runner v2.333.0 and later), at runtime.
+export function useProxyFromEnv(env, { setGlobalProxy = defaultSetGlobalProxy, execArgv = process.execArgv } = {}) {
   if (!PROXY_VARIABLES.some((name) => env[name])) {
     return;
   }
-  if (typeof http.setGlobalProxyFromEnv === "function") {
-    http.setGlobalProxyFromEnv(env);
+  const appliedAtStartup = env.NODE_USE_ENV_PROXY === "1"
+    || execArgv.includes("--use-env-proxy")
+    || (env.NODE_OPTIONS ?? "").split(/\s+/).includes("--use-env-proxy");
+  if (appliedAtStartup) {
+    return;
+  }
+  if (setGlobalProxy) {
+    setGlobalProxy(env);
   } else {
     core.warning(`A proxy is configured, but Node.js ${process.version} cannot apply it at runtime. Set NODE_USE_ENV_PROXY=1 in the step's env, or update the runner to v2.333.0 or later.`);
   }
@@ -58,10 +69,11 @@ export async function run({ env = process.env } = {}) {
     }
 
     useProxyFromEnv(env);
-    const { status, body } = await sendDeploymentEvent(event, {
+    const { status } = await sendDeploymentEvent(event, {
       userAgent: `ilert-deployment-events-action/${VERSION}`
     });
-    core.info(`Deployment response: ${status}${body ? ` - ${body}` : ""}`);
+    // The response body is not logged: it is not needed, and a line in it could be read as a workflow command.
+    core.info(`ilert accepted the deployment event (HTTP ${status}).`);
   } catch (error) {
     core.setFailed(error.message);
   }
