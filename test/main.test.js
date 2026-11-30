@@ -1,0 +1,114 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, afterEach, beforeEach, describe, it, mock } from "node:test";
+import { run } from "../src/main.js";
+import { KEY, RUN_ENV, captureStdout, mergedPullRequestPayload, pushPayload } from "./helpers.js";
+
+const dir = mkdtempSync(join(tmpdir(), "ilert-action-test-"));
+after(() => rmSync(dir, { recursive: true, force: true }));
+
+function envFor(eventName, payload, inputs = {}) {
+  const eventPath = join(dir, `${eventName}.json`);
+  writeFileSync(eventPath, JSON.stringify(payload));
+  return {
+    ...RUN_ENV,
+    GITHUB_EVENT_NAME: eventName,
+    GITHUB_EVENT_PATH: eventPath,
+    "INPUT_INTEGRATION-KEY": KEY,
+    ...inputs
+  };
+}
+
+describe("run", () => {
+  let originalFetch;
+
+  beforeEach(() => {
+    originalFetch = globalThis.fetch;
+    process.exitCode = undefined;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    process.exitCode = undefined;
+  });
+
+  it("sends a push event and succeeds on 202", async () => {
+    const fetch = mock.fn(async () => new Response("", { status: 202 }));
+    globalThis.fetch = fetch;
+
+    const output = await captureStdout(() => run({ env: envFor("push", pushPayload()) }));
+
+    assert.equal(process.exitCode, undefined);
+    assert.equal(fetch.mock.callCount(), 1);
+    const sent = JSON.parse(fetch.mock.calls[0].arguments[1].body);
+    assert.equal(sent.apiKey, KEY);
+    assert.equal(sent.summary, "octocat pushed branch main from octo-org/octo-repo");
+    assert.match(sent.customDetails.githubActionVersion, /^\d+\.\d+\.\d+$/);
+    assert.match(output, new RegExp(`::add-mask::${KEY}`));
+    assert.match(output, /Deployment response: 202/);
+  });
+
+  it("sends a merged pull request", async () => {
+    const fetch = mock.fn(async () => new Response("", { status: 202 }));
+    globalThis.fetch = fetch;
+
+    await captureStdout(() => run({ env: envFor("pull_request", mergedPullRequestPayload()) }));
+
+    assert.equal(process.exitCode, undefined);
+    assert.equal(JSON.parse(fetch.mock.calls[0].arguments[1].body).summary, "PR merged - octo-org/octo-repo Add feature");
+  });
+
+  it("sends the custom event whatever triggered the workflow", async () => {
+    const fetch = mock.fn(async () => new Response("", { status: 202 }));
+    globalThis.fetch = fetch;
+
+    await captureStdout(() => run({ env: envFor("workflow_run", {}, { "INPUT_CUSTOM-EVENT": "  Deployment success  " }) }));
+
+    assert.equal(process.exitCode, undefined);
+    assert.equal(JSON.parse(fetch.mock.calls[0].arguments[1].body).summary, "Deployment success");
+  });
+
+  it("fails the step when ilert does not answer 202", async () => {
+    globalThis.fetch = async () => new Response('{"message":"Bad Request"}', { status: 400 });
+
+    const output = await captureStdout(() => run({ env: envFor("push", pushPayload()) }));
+
+    assert.equal(process.exitCode, 1);
+    assert.match(output, /::error::ilert API returned status code 400: \{"message":"Bad Request"\}/);
+  });
+
+  it("fails the step on network errors", async () => {
+    globalThis.fetch = async () => {
+      throw new TypeError("fetch failed");
+    };
+
+    const output = await captureStdout(() => run({ env: envFor("push", pushPayload()) }));
+
+    assert.equal(process.exitCode, 1);
+    assert.match(output, /::error::Sending the deployment event to ilert failed: fetch failed/);
+  });
+
+  it("does nothing for events it does not handle", async () => {
+    const fetch = mock.fn();
+    globalThis.fetch = fetch;
+
+    const output = await captureStdout(() => run({ env: envFor("pull_request", { ...mergedPullRequestPayload(), action: "opened" }) }));
+
+    assert.equal(process.exitCode, undefined);
+    assert.equal(fetch.mock.callCount(), 0);
+    assert.match(output, /No action taken/);
+  });
+
+  it("fails without an integration key and sends nothing", async () => {
+    const fetch = mock.fn();
+    globalThis.fetch = fetch;
+
+    const output = await captureStdout(() => run({ env: envFor("push", pushPayload(), { "INPUT_INTEGRATION-KEY": "" }) }));
+
+    assert.equal(process.exitCode, 1);
+    assert.equal(fetch.mock.callCount(), 0);
+    assert.match(output, /::error::Input required and not supplied: integration-key/);
+  });
+});
