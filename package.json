@@ -1,17 +1,27 @@
 {
   "name": "ilert-deployment-events-action",
-  "version": "1.0.1",
-  "description": "GitHub action for ilert deployment events",
-  "main": "index.js",
-  "scripts": {},
+  "version": "1.1.0",
+  "private": true,
+  "description": "GitHub Action that creates an ilert deployment event",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "rm -rf dist && ncc build src/index.js --out dist --license licenses.txt",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/iLert/ilert-deployment-events-action.git"
+  },
   "author": {
-    "name": "Christian Froehlingsdorf",
+    "name": "ilert GmbH",
     "email": "support@ilert.com"
   },
   "license": "MIT",
-  "dependencies": {
-    "@actions/core": "1.11.1",
-    "@actions/github": "6.0.0",
-    "axios": "1.7.7"
+  "engines": {
+    "node": ">=24"
+  },
+  "devDependencies": {
+    "@vercel/ncc": "0.45.0"
   }
 }
