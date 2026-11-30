@@ -58,6 +58,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Create an ilert deployment event
+        # Pull requests from forks get no secrets; their merge still sends an event through the push.
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         uses: iLert/ilert-deployment-events-action@v1
         with:
           integration-key: ${{ secrets.ILERT_DEPLOYMENT_PIPELINE_INTEGRATION_KEY }}
@@ -113,7 +115,7 @@ The action has no outputs.
 
 For any other event, or a pull request that is opened, updated or closed without merging, the action sends nothing and the step succeeds. Use the workflow's `on:` filters to choose the branches.
 
-The step fails when `integration-key` is empty. GitHub does not pass secrets to workflows triggered by pull requests from forks, so in a repository that takes pull requests from forks, skip the step for them, for example with `if: github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork`. The push to the base branch that the merge creates still sends an event.
+The step fails when `integration-key` is empty. GitHub does not pass secrets to workflows triggered by pull requests from forks, so the usage example skips the step for them with `if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository`. This also covers pull requests whose fork was deleted. The push to the base branch that the merge creates still sends an event.
 
 ## What is sent to ilert
 
@@ -123,7 +125,7 @@ One `POST` request to `https://api.ilert.com/api/deployment-events` with a JSON 
 | --- | --- |
 | `apiKey` | the `integration-key` input |
 | `summary` | see [Handled events](#handled-events); push and pull request summaries are cut at 1024 characters |
-| `timestamp` | the time of the run; for a merged pull request, the merge time |
+| `timestamp` | the time the step runs; for a merged pull request, the merge time |
 | `userName` | push: the user who pushed; pull request: its author (not sent for custom events) |
 | `repository` | `<owner>/<repo>` |
 | `links` | push: the compare view, the repository and the user's profile; pull request: the pull request, and the profiles of who merged and who opened it; custom event: the workflow run |
@@ -133,11 +135,13 @@ ilert accepts request bodies of up to 250 KiB, and less for text with many quote
 
 The step fails if ilert answers with any status other than `202 Accepted`, if the request fails, or if it takes longer than 30 seconds. The error message includes the status and the response body; the integration key is masked in the log. ilert accepts the request before it checks the key, so a `202` also comes back for a wrong or rotated key: check **Alerting** → **Deployment events** in ilert to confirm that events arrive.
 
+ilert limits how many deployment events one integration key can send per minute and answers `429 Too Many Requests` above that limit, for example when many jobs of a matrix send events at once. The action does not retry. To keep a failed notification from failing the workflow, set `continue-on-error: true` on the step.
+
 ## Requirements
 
 - A deployment pipeline in ilert and its integration key. See [GitHub deployment pipelines](https://docs.ilert.com/integrations/deployment-integrations/github) in the ilert docs. Store the key as a repository or organization secret, for example `ILERT_DEPLOYMENT_PIPELINE_INTEGRATION_KEY`.
 - A runner that supports the `node24` runtime: GitHub-hosted runners, or self-hosted runners on [runner v2.328.0 or later](https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/). Node.js 24 does not run on macOS 13.4 and earlier, and is not officially supported on ARM32.
-- Outbound HTTPS from the runner to `api.ilert.com`. Behind a proxy, the action uses `HTTPS_PROXY` and `NO_PROXY` (or their lowercase forms) on runner v2.333.0 or later. On older runners, also set `NODE_USE_ENV_PROXY: 1` in the step's `env`.
+- Outbound HTTPS from the runner to `api.ilert.com`. Behind a proxy, the action uses `HTTPS_PROXY` (or `HTTP_PROXY` if `HTTPS_PROXY` is not set) and `NO_PROXY`, or their lowercase forms, on runner v2.333.0 or later. On older runners, also set `NODE_USE_ENV_PROXY: 1` in the step's `env`.
 
 The action does not use the `GITHUB_TOKEN`, so it needs no `permissions`.
 
@@ -149,7 +153,7 @@ Releases follow [semantic versioning](https://semver.org) and are published on t
 - `@v1.1.0` stays on one release.
 - `@<full commit SHA> # v1.1.0` is immutable; recommended if you pin all third-party actions. Dependabot's `github-actions` ecosystem keeps such pins up to date.
 
-Do not use `@master`: it is the development branch. The older `1.0.0` and `1.0.1` tags declare the `node20` runtime, which GitHub no longer provides.
+Do not use `@master`: it is the development branch. The older `1.0.0` and `1.0.1` tags declare the deprecated `node20` runtime and ship dependencies with known vulnerabilities.
 
 ## Contributing
 

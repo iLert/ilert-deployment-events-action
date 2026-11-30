@@ -4,7 +4,12 @@
 
 Please do not report security vulnerabilities through public GitHub issues, discussions or pull requests.
 
-Email [security@ilert.com](mailto:security@ilert.com) instead, with:
+Report them privately instead, in either of these ways:
+
+- [Open a private vulnerability report](https://github.com/iLert/ilert-deployment-events-action/security/advisories/new) on GitHub.
+- Email [security@ilert.com](mailto:security@ilert.com).
+
+Please include:
 
 - the affected version (release tag or commit),
 - a description of the issue and its impact,
