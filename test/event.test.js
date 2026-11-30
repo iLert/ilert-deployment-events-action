@@ -5,7 +5,8 @@ import {
   MAX_REQUEST_BYTES,
   buildDeploymentEvent,
   eventSize,
-  escapedJsonStringBytes
+  escapedJsonStringBytes,
+  truncateSummary
 } from "../src/event.js";
 import { KEY, NOW, RUN_ENV, VERSION, mergedPullRequestPayload, pushPayload } from "./helpers.js";
 
@@ -184,5 +185,24 @@ describe("escapedJsonStringBytes", () => {
     assert.equal(escapedJsonStringBytes("é€😀"), 11);
     assert.equal(escapedJsonStringBytes("\u2028\u2029"), 14);
     assert.equal(escapedJsonStringBytes("\u007f"), 3);
+  });
+});
+
+describe("truncateSummary", () => {
+  it("keeps short text", () => {
+    assert.equal(truncateSummary("deployed", 1024), "deployed");
+  });
+
+  it("cuts long text to the limit", () => {
+    assert.equal(truncateSummary("a".repeat(2000), 1024).length, 1024);
+  });
+
+  it("does not split a surrogate pair at the limit", () => {
+    const text = "a".repeat(1023) + "\u{1F680}" + "b";
+
+    const summary = truncateSummary(text, 1024);
+
+    assert.equal(summary, "a".repeat(1023));
+    assert.equal(summary.isWellFormed(), true);
   });
 });

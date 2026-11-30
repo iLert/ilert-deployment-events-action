@@ -12,6 +12,16 @@ export const MAX_ESCAPED_BYTES = 256 * 1024 - 16 * 1024;
 
 const MAX_SUMMARY_LENGTH = 1024;
 
+// Shortens text to at most `max` UTF-16 code units without splitting a surrogate pair.
+export function truncateSummary(text, max = MAX_SUMMARY_LENGTH) {
+  if (text.length <= max) {
+    return text;
+  }
+  const last = text.charCodeAt(max - 1);
+  const end = last >= 0xd800 && last <= 0xdbff ? max - 1 : max;
+  return text.slice(0, end);
+}
+
 function customDetails(version, extra = {}) {
   return {
     ilertDeploymentEventsAction: true,
@@ -65,7 +75,7 @@ export function buildPushEvent(payload, { integrationKey, version, now }) {
 
   return {
     apiKey: integrationKey,
-    summary: `${senderLogin} pushed ${describeRef(ref)} from ${repoFullName}`.slice(0, MAX_SUMMARY_LENGTH),
+    summary: truncateSummary(`${senderLogin} pushed ${describeRef(ref)} from ${repoFullName}`),
     timestamp: now.toISOString(),
     customDetails: customDetails(version),
     userName: senderLogin,
@@ -165,7 +175,7 @@ export function buildPullRequestEvent(payload, { integrationKey, version }) {
 
   const deploymentEvent = {
     apiKey: integrationKey,
-    summary: `PR merged - ${repoName} ${title}`.slice(0, MAX_SUMMARY_LENGTH),
+    summary: truncateSummary(`PR merged - ${repoName} ${title}`),
     timestamp: mergedAt,
     customDetails: customDetails(version, {
       body,
