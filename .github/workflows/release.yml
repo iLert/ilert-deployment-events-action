@@ -1,0 +1,78 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    name: CI
+    # Resolved at the same commit as this workflow. "$/" is not accepted by actionlint 1.7.12.
+    uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository]
+    permissions:
+      contents: read # checkout only
+
+  release:
+    name: Publish the release and move the major tag
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write # create the GitHub release and move the major tag
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the tag
+        id: tag
+        run: |
+          version="$(jq -r .version package.json)"
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::Tag $TAG does not match the version in package.json ($version)."
+            exit 1
+          fi
+          commit="$(gh api "repos/$REPO/commits/$TAG" --jq .sha)"
+          status="$(gh api "repos/$REPO/compare/$DEFAULT_BRANCH...$commit" --jq .status)"
+          case "$status" in
+            identical|behind) ;;
+            *)
+              echo "::error::$TAG ($commit) is not on $DEFAULT_BRANCH."
+              exit 1
+              ;;
+          esac
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+      - name: Create the GitHub release
+        run: gh release create "$TAG" --repo "$REPO" --verify-tag --generate-notes --title "$TAG"
+
+      - name: Move the major tag
+        env:
+          COMMIT: ${{ steps.tag.outputs.commit }}
+        run: |
+          major="${TAG%%.*}"
+          latest="$(gh api "repos/$REPO/git/matching-refs/tags/$major." --jq '.[].ref | ltrimstr("refs/tags/")' \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
+          if [ "$latest" != "$TAG" ]; then
+            echo "::notice::$latest is newer than $TAG, so $major stays where it is."
+            exit 0
+          fi
+          if gh api "repos/$REPO/git/ref/tags/$major" > /dev/null 2>&1; then
+            gh api --method PATCH "repos/$REPO/git/refs/tags/$major" -f sha="$COMMIT" -F force=true > /dev/null
+          else
+            gh api --method POST "repos/$REPO/git/refs" -f ref="refs/tags/$major" -f sha="$COMMIT" > /dev/null
+          fi
+          echo "$major now points to $COMMIT ($TAG)."
