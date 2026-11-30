@@ -28,40 +28,47 @@ jobs:
     permissions:
       contents: write # create the GitHub release and move the major tag
     env:
-      GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
       TAG: ${{ github.ref_name }}
-      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      # Uses GITHUB_SHA, the commit this run tested, and fails if the tag was moved since.
       - name: Check the tag
-        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           version="$(jq -r .version package.json)"
           if [ "$TAG" != "v$version" ]; then
             echo "::error::Tag $TAG does not match the version in package.json ($version)."
             exit 1
           fi
-          commit="$(gh api "repos/$REPO/commits/$TAG" --jq .sha)"
-          status="$(gh api "repos/$REPO/compare/$DEFAULT_BRANCH...$commit" --jq .status)"
+          tagged="$(gh api "repos/$REPO/commits/$TAG" --jq .sha)"
+          if [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "::error::$TAG now points to $tagged, not to $GITHUB_SHA, which this run tested."
+            exit 1
+          fi
+          status="$(gh api "repos/$REPO/compare/$DEFAULT_BRANCH...$GITHUB_SHA" --jq .status)"
           case "$status" in
             identical|behind) ;;
             *)
-              echo "::error::$TAG ($commit) is not on $DEFAULT_BRANCH."
+              echo "::error::$TAG ($GITHUB_SHA) is not on $DEFAULT_BRANCH."
               exit 1
               ;;
           esac
-          echo "commit=$commit" >> "$GITHUB_OUTPUT"
 
       - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: gh release create "$TAG" --repo "$REPO" --verify-tag --generate-notes --title "$TAG"
 
       - name: Move the major tag
         env:
-          COMMIT: ${{ steps.tag.outputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ github.sha }}
         run: |
           major="${TAG%%.*}"
           latest="$(gh api "repos/$REPO/git/matching-refs/tags/$major." --jq '.[].ref | ltrimstr("refs/tags/")' \
