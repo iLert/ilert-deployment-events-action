@@ -1,16 +1,42 @@
-# ilert deployment events action
+<p align="center">
+  <a href="https://www.ilert.com">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/iLert/ilert-deployment-events-action/HEAD/.github/assets/ilert-logo-dark-mode.svg">
+      <img alt="ilert" src="https://raw.githubusercontent.com/iLert/ilert-deployment-events-action/HEAD/.github/assets/ilert-logo.svg" width="160">
+    </picture>
+  </a>
+</p>
 
-[![CI](https://github.com/iLert/ilert-deployment-events-action/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/iLert/ilert-deployment-events-action/actions/workflows/ci.yml)
+<h1 align="center">ilert deployment events action</h1>
 
-This GitHub Action creates a deployment event in ilert from a workflow run. ilert shows deployment events next to alerts and incidents, so during triage you can see what was deployed, merged or pushed shortly before a problem started. The action sends one event per run: for a push, for a merged pull request, or with a summary you set yourself, for example after a rollout finished.
+<p align="center">
+  Send deployment events from GitHub Actions to ilert, so responders see what changed right before an alert.
+</p>
 
-## Requirements
+<p align="center">
+  <a href="https://github.com/iLert/ilert-deployment-events-action/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/iLert/ilert-deployment-events-action/actions/workflows/ci.yml/badge.svg?branch=master"></a>
+  <a href="https://github.com/iLert/ilert-deployment-events-action/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/iLert/ilert-deployment-events-action?sort=semver"></a>
+  <a href="https://github.com/marketplace/actions/ilert-deployment-events"><img alt="GitHub Marketplace" src="https://img.shields.io/badge/marketplace-ilert--deployment--events-blue?logo=github"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
+</p>
 
-- A deployment pipeline in ilert and its integration key. See [GitHub deployment pipelines](https://docs.ilert.com/integrations/deployment-integrations/github) in the ilert docs. Store the key as a repository or organization secret, for example `ILERT_DEPLOYMENT_PIPELINE_INTEGRATION_KEY`.
-- A runner that supports the `node24` runtime: GitHub-hosted runners, or self-hosted runners on [runner v2.328.0 or later](https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/). Node.js 24 does not run on macOS 13.4 and earlier, and is not officially supported on ARM32.
-- Outbound HTTPS from the runner to `api.ilert.com`. Behind a proxy, the action uses `HTTPS_PROXY` and `NO_PROXY` (or their lowercase forms) on runner v2.333.0 or later. On older runners, also set `NODE_USE_ENV_PROXY: 1` in the step's `env`.
+<p align="center">
+  <a href="#usage">Usage</a> ·
+  <a href="#inputs">Inputs</a> ·
+  <a href="https://docs.ilert.com/integrations/deployment-integrations/github">ilert docs</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
+</p>
 
-The action does not use the `GITHUB_TOKEN`, so it needs no `permissions`.
+---
+
+This action creates a deployment event in ilert from a workflow run. ilert shows deployment events next to alerts and incidents, so during triage responders see what was deployed, merged or pushed shortly before a problem started. The action sends one event per run: for a push, for a merged pull request, or with a summary you set yourself, for example after a rollout finished.
+
+## Features
+
+- **One step**: add it to a workflow that runs on `push` or on merged pull requests, or send your own summary after a deployment job.
+- **Context for responders**: the event links the compare view or the pull request and the people involved, and carries the pull request description. Custom events link the workflow run.
+- **Small and dependency-free**: a single bundled file that runs on the runner's Node.js 24.
+- **Safe defaults**: the integration key is masked in logs, and the action needs no `GITHUB_TOKEN` permissions.
 
 ## Usage
 
@@ -107,6 +133,14 @@ ilert accepts request bodies of up to 250 KiB, and less for text with many quote
 
 The step fails if ilert answers with any status other than `202 Accepted`, if the request fails, or if it takes longer than 30 seconds. The error message includes the status and the response body; the integration key is masked in the log. ilert accepts the request before it checks the key, so a `202` also comes back for a wrong or rotated key: check **Alerting** → **Deployment events** in ilert to confirm that events arrive.
 
+## Requirements
+
+- A deployment pipeline in ilert and its integration key. See [GitHub deployment pipelines](https://docs.ilert.com/integrations/deployment-integrations/github) in the ilert docs. Store the key as a repository or organization secret, for example `ILERT_DEPLOYMENT_PIPELINE_INTEGRATION_KEY`.
+- A runner that supports the `node24` runtime: GitHub-hosted runners, or self-hosted runners on [runner v2.328.0 or later](https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/). Node.js 24 does not run on macOS 13.4 and earlier, and is not officially supported on ARM32.
+- Outbound HTTPS from the runner to `api.ilert.com`. Behind a proxy, the action uses `HTTPS_PROXY` and `NO_PROXY` (or their lowercase forms) on runner v2.333.0 or later. On older runners, also set `NODE_USE_ENV_PROXY: 1` in the step's `env`.
+
+The action does not use the `GITHUB_TOKEN`, so it needs no `permissions`.
+
 ## Versioning
 
 Releases follow [semantic versioning](https://semver.org) and are published on the [releases page](https://github.com/iLert/ilert-deployment-events-action/releases) as `vX.Y.Z` tags. The major tag `v1` is moved to the latest `v1.x.y` release.
@@ -117,26 +151,16 @@ Releases follow [semantic versioning](https://semver.org) and are published on t
 
 Do not use `@master`: it is the development branch. The older `1.0.0` and `1.0.1` tags declare the `node20` runtime, which GitHub no longer provides.
 
-## Development
+## Contributing
 
-Requires Node.js 24 or later.
-
-```sh
-npm ci
-npm test        # unit tests (node --test)
-npm run build   # bundles src/ into dist/index.js with @vercel/ncc
-```
-
-The action runs `dist/index.js`, so commit the rebuilt `dist/` together with any change to `src/` or `package.json`. CI fails when `dist/` does not match the source.
-
-To release, set the new version in `package.json`, merge to `master`, and push the tag `v<version>`. The release workflow runs the tests, creates the GitHub release, and moves the major tag. Releases created by a workflow are not listed on [GitHub Marketplace](https://github.com/marketplace/actions/ilert-deployment-events) automatically: edit the release on GitHub and select **Publish this Action to the GitHub Marketplace**.
+Bug reports, feature requests and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to build and test the action, and the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Support
 
-- Bugs and feature requests: [GitHub issues](https://github.com/iLert/ilert-deployment-events-action/issues).
-- ilert customers: [support@ilert.com](mailto:support@ilert.com), see [contact](https://docs.ilert.com/knowledge-base/contact).
-- Security issues: see [SECURITY.md](SECURITY.md).
+- **Bugs and feature requests**: [GitHub issues](https://github.com/iLert/ilert-deployment-events-action/issues/new/choose).
+- **ilert customers**: [support@ilert.com](mailto:support@ilert.com), see [contact options](https://docs.ilert.com/knowledge-base/contact).
+- **Security vulnerabilities**: please report them privately, as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
-MIT License, see [LICENSE](LICENSE).
+Licensed under the [MIT License](LICENSE).
