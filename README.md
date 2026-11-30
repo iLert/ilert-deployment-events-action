@@ -1,86 +1,142 @@
-# ilert deployment events GitHub action
+# ilert deployment events action
 
-This action creates an ilert deployment event.
-It helps you track deployments, build completions, configuration updates, etc., providing contextual information that is critical during alert/incident triage.
+[![CI](https://github.com/iLert/ilert-deployment-events-action/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/iLert/ilert-deployment-events-action/actions/workflows/ci.yml)
 
-## Getting started
+This GitHub Action creates a deployment event in ilert from a workflow run. ilert shows deployment events next to alerts and incidents, so during triage you can see what was deployed, merged or pushed shortly before a problem started. The action sends one event per run: for a push, for a merged pull request, or with a summary you set yourself, for example after a rollout finished.
 
-Before you can use this action you'll need to have an ilert deployment pipeline configured.
-We recommend setting up a Github pipeline, however API will work fine as well.
-Upon completing those steps you should receive an integration key that you can use with this action.
+## Requirements
 
-Currently only `push` and `pull_request` events are handled, and for `pull_request` events, a deployment event will only be created
-when the pull request is merged. You can choose which event and which branches deployment events should be created for in your
-workflow configuration.
+- A deployment pipeline in ilert and its integration key. See [GitHub deployment pipelines](https://docs.ilert.com/integrations/deployment-integrations/github) in the ilert docs. Store the key as a repository or organization secret, for example `ILERT_DEPLOYMENT_PIPELINE_INTEGRATION_KEY`.
+- A runner that supports the `node24` runtime: GitHub-hosted runners, or self-hosted runners on [runner v2.328.0 or later](https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/). Node.js 24 does not run on macOS 13.4 and earlier, and is not officially supported on ARM32.
+- Outbound HTTPS from the runner to `api.ilert.com`. Behind a proxy, the action uses `HTTPS_PROXY` and `NO_PROXY` (or their lowercase forms) on runner v2.333.0 or later. On older runners, also set `NODE_USE_ENV_PROXY: 1` in the step's `env`.
 
-## Inputs
+The action does not use the `GITHUB_TOKEN`, so it needs no `permissions`.
 
-### `integration-key`
-
-**Required** The integration key that identifies the ilert deployment pipeline the event originates from, added as a GitHub secret for the repository.
-
-### `custom-event`
-
-Custom event summary. If provided the GitHub event type is ignored and the given summary used. A link to the run is included in the deployment event.
-
-## Example usage
+## Usage
 
 ```yaml
 on:
   push:
     branches:
-      - master
       - main
   pull_request:
     branches:
-      - master
       - main
     types:
       - closed
 
+permissions: {}
+
 jobs:
-  send-ilert-deployment-event:
+  ilert-deployment-event:
     runs-on: ubuntu-latest
-    name: Sending ilert deployment event
     steps:
-      - name: Create a deployment event
-        uses: iLert/ilert-deployment-events-action@master
+      - name: Create an ilert deployment event
+        uses: iLert/ilert-deployment-events-action@v1
         with:
           integration-key: ${{ secrets.ILERT_DEPLOYMENT_PIPELINE_INTEGRATION_KEY }}
 ```
 
-### Custom event
+### Report the result of a deployment
 
-Custom events can be used to fine tune the point of deployment event creation e.g. after successful rollout of your software.
+With `custom-event` set, the action sends that text as the summary, whatever triggered the workflow. Combined with `needs.<job>.result` this reports how a deployment job ended (`success`, `failure`, `cancelled` or `skipped`):
 
 ```yaml
 on:
   push:
     branches:
-      - master
       - main
+
+permissions: {}
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    name: Deploying the application (dummy)
     steps:
-      - name: Dummy step
-        run: echo "Dummy deployment"
+      - name: Deploy
+        run: echo "Deploying..."
 
-  notification:
-    runs-on: ubuntu-latest
-    name: Notify ilert
-    needs: [deploy]
+  notify-ilert:
+    needs: deploy
     if: always()
+    runs-on: ubuntu-latest
     steps:
-      # make deploy job status available
-      # see https://github.com/marketplace/actions/workflow-status-action
-      - uses: martialonline/workflow-status@v3
-        id: check
-      - name: Create a deployment event
-        uses: iLert/ilert-deployment-events-action@master
+      - name: Create an ilert deployment event
+        uses: iLert/ilert-deployment-events-action@v1
         with:
           integration-key: ${{ secrets.ILERT_DEPLOYMENT_PIPELINE_INTEGRATION_KEY }}
-          custom-event: Deployment ${{ steps.check.outputs.status }}
+          custom-event: Deployment ${{ needs.deploy.result }}
 ```
+
+## Inputs
+
+| Name | Required | Default | Description |
+| --- | --- | --- | --- |
+| `integration-key` | yes | | The integration key that identifies the deployment pipeline the event relates to. |
+| `custom-event` | no | empty | Custom event summary. If provided the GitHub event type is ignored and the given summary used. A link to the run is included in the event. |
+
+The action has no outputs.
+
+## Handled events
+
+| Trigger | When an event is sent | Summary |
+| --- | --- | --- |
+| `custom-event` input set | always | the `custom-event` text |
+| `push` | for every push the workflow runs on, branches and tags | `<user> pushed branch <branch> from <owner>/<repo>`, or `pushed tag <tag>` |
+| `pull_request` | only when a pull request is closed and merged, so add `types: [closed]` | `PR merged - <owner>/<repo> <title>` |
+
+For any other event, or a pull request that is opened, updated or closed without merging, the action sends nothing and the step succeeds. Use the workflow's `on:` filters to choose the branches.
+
+The step fails when `integration-key` is empty. GitHub does not pass secrets to workflows triggered by pull requests from forks, so in a repository that takes pull requests from forks, skip the step for them, for example with `if: github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork`. The push to the base branch that the merge creates still sends an event.
+
+## What is sent to ilert
+
+One `POST` request to `https://api.ilert.com/api/deployment-events` with a JSON body:
+
+| Field | Content |
+| --- | --- |
+| `apiKey` | the `integration-key` input |
+| `summary` | see [Handled events](#handled-events); push and pull request summaries are cut at 1024 characters |
+| `timestamp` | the time of the run; for a merged pull request, the merge time |
+| `userName` | push: the user who pushed; pull request: its author (not sent for custom events) |
+| `repository` | `<owner>/<repo>` |
+| `links` | push: the compare view, the repository and the user's profile; pull request: the pull request, and the profiles of who merged and who opened it; custom event: the workflow run |
+| `customDetails` | `ilertDeploymentEventsAction: true` and `githubActionVersion`; for a merged pull request also its description (`body`), `repo`, `commits`, `review_comments`, `additions`, `deletions` and `changed_files` |
+
+ilert accepts request bodies of up to 250 KiB, and less for text with many quotes, backslashes or `<`, `>` and `&` characters, which take more space once ilert has processed them. When a pull request description is too long, the action cuts its end so that the event fits.
+
+The step fails if ilert answers with any status other than `202 Accepted`, if the request fails, or if it takes longer than 30 seconds. The error message includes the status and the response body; the integration key is masked in the log. ilert accepts the request before it checks the key, so a `202` also comes back for a wrong or rotated key: check **Alerting** → **Deployment events** in ilert to confirm that events arrive.
+
+## Versioning
+
+Releases follow [semantic versioning](https://semver.org) and are published on the [releases page](https://github.com/iLert/ilert-deployment-events-action/releases) as `vX.Y.Z` tags. The major tag `v1` is moved to the latest `v1.x.y` release.
+
+- `@v1` gets fixes and new features without breaking changes.
+- `@v1.1.0` stays on one release.
+- `@<full commit SHA> # v1.1.0` is immutable; recommended if you pin all third-party actions. Dependabot's `github-actions` ecosystem keeps such pins up to date.
+
+Do not use `@master`: it is the development branch. The older `1.0.0` and `1.0.1` tags declare the `node20` runtime, which GitHub no longer provides.
+
+## Development
+
+Requires Node.js 24 or later.
+
+```sh
+npm ci
+npm test        # unit tests (node --test)
+npm run build   # bundles src/ into dist/index.js with @vercel/ncc
+```
+
+The action runs `dist/index.js`, so commit the rebuilt `dist/` together with any change to `src/` or `package.json`. CI fails when `dist/` does not match the source.
+
+To release, set the new version in `package.json`, merge to `master`, and push the tag `v<version>`. The release workflow runs the tests, creates the GitHub release, and moves the major tag. Releases created by a workflow are not listed on [GitHub Marketplace](https://github.com/marketplace/actions/ilert-deployment-events) automatically: edit the release on GitHub and select **Publish this Action to the GitHub Marketplace**.
+
+## Support
+
+- Bugs and feature requests: [GitHub issues](https://github.com/iLert/ilert-deployment-events-action/issues).
+- ilert customers: [support@ilert.com](mailto:support@ilert.com), see [contact](https://docs.ilert.com/knowledge-base/contact).
+- Security issues: see [SECURITY.md](SECURITY.md).
+
+## License
+
+MIT License, see [LICENSE](LICENSE).
