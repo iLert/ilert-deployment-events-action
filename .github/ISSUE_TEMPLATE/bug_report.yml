@@ -13,8 +13,8 @@ body:
     id: version
     attributes:
       label: "Action version"
-      description: "The ref in your workflow, for example `v1`, `v1.1.0` or a commit SHA."
-      placeholder: "v1"
+      description: "The ref in your workflow, for example `v2`, `v2.0.0` or a commit SHA."
+      placeholder: "v2"
     validations:
       required: true
   - type: dropdown

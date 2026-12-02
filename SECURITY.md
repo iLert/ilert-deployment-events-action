@@ -19,4 +19,4 @@ Reports are handled under ilert's [vulnerability disclosure policy](https://docs
 
 ## Supported versions
 
-Security fixes go into the latest release only, and the major version tag (`v1`) is moved to it. Please check that the issue still occurs there before reporting.
+Security fixes go into the latest release only, and the major version tag (`v2`) is moved to it. Please check that the issue still occurs there before reporting.

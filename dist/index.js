@@ -356,7 +356,7 @@ async function sendDeploymentEvent(event, { userAgent, fetch = globalThis.fetch,
 }
 
 ;// CONCATENATED MODULE: ./package.json
-const package_namespaceObject = {"rE":"1.1.0"};
+const package_namespaceObject = {"rE":"2.0.0"};
 ;// CONCATENATED MODULE: ./src/version.js
 // The version is read from package.json and inlined into dist/index.js at
 // build time, so releases only need the version bumped in package.json.

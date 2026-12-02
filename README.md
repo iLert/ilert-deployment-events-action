@@ -60,7 +60,7 @@ jobs:
       - name: Create an ilert deployment event
         # Pull requests from forks get no secrets; their merge still sends an event through the push.
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-        uses: iLert/ilert-deployment-events-action@v1
+        uses: iLert/ilert-deployment-events-action@v2
         with:
           integration-key: ${{ secrets.ILERT_DEPLOYMENT_PIPELINE_INTEGRATION_KEY }}
 ```
@@ -90,7 +90,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Create an ilert deployment event
-        uses: iLert/ilert-deployment-events-action@v1
+        uses: iLert/ilert-deployment-events-action@v2
         with:
           integration-key: ${{ secrets.ILERT_DEPLOYMENT_PIPELINE_INTEGRATION_KEY }}
           custom-event: Deployment ${{ needs.deploy.result }}
@@ -147,13 +147,13 @@ The action does not use the `GITHUB_TOKEN`, so it needs no `permissions`.
 
 ## Versioning
 
-Releases follow [semantic versioning](https://semver.org) and are published on the [releases page](https://github.com/iLert/ilert-deployment-events-action/releases) as `vX.Y.Z` tags. The major tag `v1` is moved to the latest `v1.x.y` release.
+Releases follow [semantic versioning](https://semver.org) and are published on the [releases page](https://github.com/iLert/ilert-deployment-events-action/releases) as `vX.Y.Z` tags. The major tag `v2` is moved to the latest `v2.x.y` release.
 
-- `@v1` gets fixes and new features without breaking changes.
-- `@v1.1.0` stays on one release.
-- `@<full commit SHA> # v1.1.0` is immutable; recommended if you pin all third-party actions. Dependabot's `github-actions` ecosystem keeps such pins up to date.
+- `@v2` gets fixes and new features without breaking changes.
+- `@v2.0.0` stays on one release.
+- `@<full commit SHA> # v2.0.0` is immutable; recommended if you pin all third-party actions. Dependabot's `github-actions` ecosystem keeps such pins up to date.
 
-Do not use `@master`: it is the development branch. The older `1.0.0` and `1.0.1` tags declare the deprecated `node20` runtime and ship dependencies with known vulnerabilities.
+Do not use `@master`: it is the development branch. The older `1.0.0` and `1.0.1` tags declare the deprecated `node20` runtime and ship dependencies with known vulnerabilities; there is no `v1` major tag.
 
 ## Contributing
 
