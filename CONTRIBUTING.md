@@ -55,7 +55,7 @@ A maintainer reviews every pull request. CI must pass before it is merged.
 
 Maintainers set the new version in `package.json`, rebuild `dist/`, merge to `master` and push the tag `v<version>`, for example `v2.0.0`, on the merged commit. Releases up to 1.0.1 were tagged without the `v`.
 
-The release workflow runs CI, checks that the tag matches `package.json` and is on `master`, creates the GitHub release with generated notes and moves the major version tag (for example `v2`). The release is then published to the GitHub Marketplace from the release page.
+The release workflow runs CI, checks that the tag matches `package.json` and is on `master`, creates the GitHub release with generated notes and moves the major version tag (for example `v2`). GitHub does not let the workflow's token move a tag across changes to `.github/workflows`; the step then fails with the command that moves the tag by hand. The release is then published to the GitHub Marketplace from the release page. For a new major version, add the upgrade notes to the release notes.
 
 ## License
 

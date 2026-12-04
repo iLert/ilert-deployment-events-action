@@ -11,9 +11,15 @@ concurrency:
   group: release
   cancel-in-progress: false
 
+defaults:
+  run:
+    shell: bash # with -o pipefail, so a failing command in a pipeline fails the step
+
 jobs:
   ci:
     name: CI
+    # Deleting a tag also sends a push event; nothing is released for it.
+    if: ${{ !github.event.deleted }}
     # Resolved at the same commit as this workflow. "$/" is not accepted by actionlint 1.7.12.
     uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository]
     permissions:
@@ -64,6 +70,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
+            echo "Release $TAG exists already, leaving it unchanged."
+            exit 0
+          fi
           # "Latest" stays on the highest release, so a fix for an older line does not take it.
           newest="$(gh api --paginate "repos/$REPO/git/matching-refs/tags/v" --jq '.[].ref | ltrimstr("refs/tags/")' \
             | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
@@ -86,8 +96,12 @@ jobs:
             exit 0
           fi
           if gh api "repos/$REPO/git/ref/tags/$major" > /dev/null 2>&1; then
-            gh api --method PATCH "repos/$REPO/git/refs/tags/$major" -f sha="$COMMIT" -F force=true > /dev/null
+            request=(--method PATCH "repos/$REPO/git/refs/tags/$major" -f sha="$COMMIT" -F force=true)
           else
-            gh api --method POST "repos/$REPO/git/refs" -f ref="refs/tags/$major" -f sha="$COMMIT" > /dev/null
+            request=(--method POST "repos/$REPO/git/refs" -f ref="refs/tags/$major" -f sha="$COMMIT")
+          fi
+          if ! gh api "${request[@]}" > /dev/null; then
+            echo "::error::Could not move $major to $TAG, for example because GitHub does not let GITHUB_TOKEN move a tag across changes to .github/workflows. Move it by hand: git push --force origin $COMMIT:refs/tags/$major"
+            exit 1
           fi
           echo "$major now points to $COMMIT ($TAG)."
