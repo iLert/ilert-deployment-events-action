@@ -48,8 +48,10 @@ export function useProxyFromEnv(env, { setGlobalProxy = defaultSetGlobalProxy, e
 
 export async function run({ env = process.env } = {}) {
   try {
-    const integrationKey = core.getInput("integration-key", { required: true, env });
-    core.setSecret(integrationKey);
+    const integrationKey = core.getInput("integration-key", { env });
+    if (integrationKey) {
+      core.setSecret(integrationKey);
+    }
     const customEvent = core.getInput("custom-event", { env });
     const { eventName, payload } = readGitHubContext(env);
 
@@ -66,6 +68,11 @@ export async function run({ env = process.env } = {}) {
     if (!event) {
       core.info("No action taken. This event or action is not handled by this action.");
       return;
+    }
+    // Checked only for events that are sent: runs triggered by forks or by Dependabot get no
+    // secrets, and some of their events, such as a pull request closed without merging, are not sent.
+    if (!integrationKey) {
+      throw new Error("Input required and not supplied: integration-key");
     }
 
     useProxyFromEnv(env);

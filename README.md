@@ -115,7 +115,7 @@ The action has no outputs.
 
 For any other event, or a pull request that is opened, updated or closed without merging, the action sends nothing and the step succeeds. Use the workflow's `on:` filters to choose the branches.
 
-The step fails when `integration-key` is empty. GitHub does not pass secrets to workflows triggered by pull requests from forks, so the usage example skips the step for them with `if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository`. This also covers pull requests whose fork was deleted. The push to the base branch that the merge creates still sends an event.
+The step fails when it has an event to send and `integration-key` is empty; events it does not handle need no key. GitHub does not pass secrets to workflows triggered by pull requests from forks, so the usage example skips the step for them with `if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository`. This also covers pull requests whose fork was deleted. The push to the base branch that the merge creates still sends an event. Runs that Dependabot triggers get no Actions secrets either; in the usage example, those are Dependabot closing its own pull requests, which the action does not send.
 
 ## What is sent to ilert
 

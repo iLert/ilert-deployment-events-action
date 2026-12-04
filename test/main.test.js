@@ -111,6 +111,19 @@ describe("run", () => {
     assert.match(output, /No action taken/);
   });
 
+  it("does nothing for events it does not handle, also without an integration key", async () => {
+    const fetch = mock.fn();
+    globalThis.fetch = fetch;
+
+    const closedUnmerged = mergedPullRequestPayload({ merged: false, merged_at: null });
+    const output = await captureStdout(() => run({ env: envFor("pull_request", closedUnmerged, { "INPUT_INTEGRATION-KEY": "" }) }));
+
+    assert.equal(process.exitCode, undefined);
+    assert.equal(fetch.mock.callCount(), 0);
+    assert.match(output, /No action taken/);
+    assert.doesNotMatch(output, /::add-mask::|::error::/);
+  });
+
   it("fails without an integration key and sends nothing", async () => {
     const fetch = mock.fn();
     globalThis.fetch = fetch;
