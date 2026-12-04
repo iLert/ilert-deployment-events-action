@@ -57,6 +57,8 @@ Maintainers set the new version in `package.json`, rebuild `dist/`, merge to `ma
 
 The release workflow runs CI, checks that the tag matches `package.json` and is on `master`, creates the GitHub release with generated notes and moves the major version tag (for example `v2`). GitHub does not let the workflow's token move a tag across changes to `.github/workflows`; the step then fails with the command that moves the tag by hand. The release is then published to the GitHub Marketplace from the release page. For a new major version, add the upgrade notes to the release notes.
 
+Releases run one at a time: a release whose tag is pushed while another one runs waits for it. A failed release can be re-run; a GitHub release that exists already is left unchanged.
+
 ## License
 
 Contributions are licensed under the project's license, the [MIT License](LICENSE).

@@ -10,6 +10,10 @@ permissions: {}
 concurrency:
   group: release
   cancel-in-progress: false
+  # Releases run one at a time, and every waiting release runs in turn: without
+  # queue: max, GitHub cancels a waiting release when the next one arrives.
+  # actionlint 1.7.12 does not know the key yet.
+  queue: max
 
 defaults:
   run:
