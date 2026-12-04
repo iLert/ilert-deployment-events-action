@@ -115,7 +115,7 @@ The action has no outputs.
 
 For any other event, or a pull request that is opened, updated or closed without merging, the action sends nothing and the step succeeds. Use the workflow's `on:` filters to choose the branches.
 
-The step fails when it has an event to send and `integration-key` is empty; events it does not handle need no key. GitHub does not pass secrets to workflows triggered by pull requests from forks, so the usage example skips the step for them with `if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository`. This also covers pull requests whose fork was deleted. The push to the base branch that the merge creates still sends an event. Runs that Dependabot triggers get no Actions secrets either; in the usage example, those are Dependabot closing its own pull requests, which the action does not send.
+The step fails when it has an event to send and `integration-key` is empty; events it does not handle need no key. GitHub does not pass secrets to workflows triggered by pull requests from forks, so the usage example skips the step for them with `if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository`. This also covers pull requests whose fork was deleted. The push to the base branch that the merge creates still sends an event. Runs that Dependabot triggers get no Actions secrets either; in the usage example, those are Dependabot closing its own pull requests, which the action does not send. A workflow that sends events for Dependabot's runs, for example one that runs on pushes to all branches, including Dependabot's, fails for them: skip the step with `if: github.actor != 'dependabot[bot]'`, or also store the key as a Dependabot secret.
 
 ## What is sent to ilert
 
@@ -141,7 +141,7 @@ ilert limits how many deployment events one integration key can send per minute 
 
 - A deployment pipeline in ilert and its integration key. See [GitHub deployment pipelines](https://docs.ilert.com/integrations/deployment-integrations/github) in the ilert docs. Store the key as a repository or organization secret, for example `ILERT_DEPLOYMENT_PIPELINE_INTEGRATION_KEY`.
 - A runner that supports the `node24` runtime: GitHub-hosted runners, or self-hosted runners on [runner v2.328.0 or later](https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/). Node.js 24 does not run on macOS 13.4 and earlier, and is not officially supported on ARM32.
-- Outbound HTTPS from the runner to `api.ilert.com`. Behind a proxy, the action uses `HTTPS_PROXY` (or `HTTP_PROXY` if `HTTPS_PROXY` is not set) and `NO_PROXY`, or their lowercase forms, on runner v2.333.0 or later. On older runners, also set `NODE_USE_ENV_PROXY: 1` in the step's `env`.
+- Outbound HTTPS from the runner to `api.ilert.com`. Behind a proxy, the action uses `HTTPS_PROXY` (or `HTTP_PROXY` if `HTTPS_PROXY` is not set) and `NO_PROXY`, or their lowercase forms, on runner v2.333.0 or later. On older runners, also set `NODE_USE_ENV_PROXY: 1` in the step's `env`. Requests are tunneled through the proxy and check the certificate of `api.ilert.com`, so a proxy that inspects TLS traffic needs its CA certificate in `NODE_EXTRA_CA_CERTS`.
 
 The action does not use the `GITHUB_TOKEN`, so it needs no `permissions`.
 
@@ -154,6 +154,15 @@ Releases follow [semantic versioning](https://semver.org) and are published on t
 - `@<full commit SHA> # v2.0.0` is immutable; recommended if you pin all third-party actions. Dependabot's `github-actions` ecosystem keeps such pins up to date.
 
 Do not use `@master`: it is the development branch. The older `1.0.0` and `1.0.1` tags declare the deprecated `node20` runtime and ship dependencies with known vulnerabilities; there is no `v1` major tag.
+
+### Upgrading from 1.0.x
+
+Workflows that use `@master`, `@1.0.0` or `@1.0.1` can switch to `@v2`. Version 2 differs in these ways:
+
+- It runs on Node.js 24, so self-hosted runners need v2.328.0 or later.
+- When it has an event to send and `integration-key` is empty, the step fails; 1.0.x sent the event with an empty key. Skip the step for runs that get no secrets, as described in [Handled events](#handled-events).
+- Behind a proxy, requests are tunneled; 1.0.x sent them, with the integration key, to the proxy unencrypted. The proxy variables it reads are listed in [Requirements](#requirements).
+- Pull request descriptions that are too long for ilert's API are shortened instead of being rejected.
 
 ## Contributing
 
