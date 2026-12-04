@@ -1,0 +1,73 @@
+name: Bug report
+description: "Report something in the ilert deployment events action that does not work as documented."
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a problem.
+
+        Please remove API keys, integration keys, tokens and passwords from everything you paste here. To report a security vulnerability, follow the [security policy](https://github.com/iLert/ilert-deployment-events-action/security/policy) instead of opening an issue.
+  - type: input
+    id: version
+    attributes:
+      label: "Action version"
+      description: "The ref in your workflow, for example `v2`, `v2.0.0` or a commit SHA."
+      placeholder: "v2"
+    validations:
+      required: true
+  - type: dropdown
+    id: runner
+    attributes:
+      label: "Runner"
+      options:
+        - "GitHub-hosted"
+        - "Self-hosted"
+    validations:
+      required: true
+  - type: input
+    id: runner-version
+    attributes:
+      label: "Self-hosted runner version (if self-hosted)"
+      placeholder: "2.338.2"
+    validations:
+      required: false
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, and what went wrong.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: "Workflow"
+      description: "The workflow (or the part that calls the action), with secrets removed."
+      render: yaml
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: "Step output"
+      description: "Output of the action's step from the workflow run."
+      render: shell
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched the [existing issues](https://github.com/iLert/ilert-deployment-events-action/issues?q=is%3Aissue) and this is not a duplicate.
+          required: true
+        - label: I removed keys, tokens and other secrets from this report.
+          required: true

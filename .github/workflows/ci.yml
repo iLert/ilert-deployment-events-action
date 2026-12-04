@@ -1,0 +1,110 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Test and check dist
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - run: npm ci
+
+      - run: npm audit
+
+      - run: npm test
+
+      - name: Rebuild dist
+        run: npm run build
+
+      - name: Check that dist matches the source
+        run: |
+          if [ -n "$(git status --porcelain -- dist)" ]; then
+            echo "::error::dist/ is out of date. Run 'npm ci && npm run build' and commit dist/."
+            git status --porcelain -- dist
+            git diff -- dist
+            exit 1
+          fi
+
+  # Runs the committed action against a local HTTPS stub for api.ilert.com, so no
+  # integration key is needed and nothing is sent to ilert.
+  self-test:
+    name: Self-test against a stub of the ilert API
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Start the stub on api.ilert.com
+        run: |
+          stub="$RUNNER_TEMP/ilert-stub"
+          mkdir -p "$stub"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+            -subj "/CN=api.ilert.com" -addext "subjectAltName=DNS:api.ilert.com" \
+            -keyout "$stub/key.pem" -out "$stub/cert.pem"
+          echo "127.0.0.1 api.ilert.com" | sudo tee -a /etc/hosts
+          sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443
+          STUB_CERT="$stub/cert.pem" STUB_KEY="$stub/key.pem" \
+            STUB_LOG="$stub/requests.jsonl" STUB_READY="$stub/ready" \
+            nohup node test/self-test/ilert-api-stub.js > "$stub/stub.out" 2>&1 &
+          for _ in $(seq 1 50); do
+            if [ -f "$stub/ready" ]; then exit 0; fi
+            sleep 0.2
+          done
+          cat "$stub/stub.out"
+          exit 1
+
+      - name: Run the action (stub answers 202)
+        uses: ./ # zizmor: ignore[self-repository]
+        env:
+          NODE_EXTRA_CA_CERTS: ${{ runner.temp }}/ilert-stub/cert.pem
+        with:
+          integration-key: self-test-key
+          custom-event: Self-test of the ilert deployment events action
+
+      - name: Run the action (stub answers 500)
+        id: failing
+        continue-on-error: true
+        uses: ./ # zizmor: ignore[self-repository]
+        env:
+          NODE_EXTRA_CA_CERTS: ${{ runner.temp }}/ilert-stub/cert.pem
+        with:
+          integration-key: self-test-fail
+          custom-event: Self-test of the ilert deployment events action
+
+      - name: Check that a 500 failed the step
+        if: steps.failing.outcome != 'failure'
+        run: |
+          echo "::error::The action did not fail the step when ilert answered 500."
+          exit 1
+
+      - name: Check the requests the stub received
+        run: node test/self-test/check-requests.js "$RUNNER_TEMP/ilert-stub/requests.jsonl"

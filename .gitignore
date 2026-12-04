@@ -39,7 +39,8 @@ bower_components
 build/Release
 
 # Dependency directories
-# node_modules/ cant do this, as actions need the modules
+# The action runs from the bundled dist/index.js, so node_modules is not committed.
+node_modules/
 jspm_packages/
 
 # Snowpack dependency directory (https://snowpack.dev/)
