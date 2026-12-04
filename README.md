@@ -115,7 +115,12 @@ The action has no outputs.
 
 For any other event, or a pull request that is opened, updated or closed without merging, the action sends nothing and the step succeeds. Use the workflow's `on:` filters to choose the branches.
 
-The step fails when it has an event to send and `integration-key` is empty; events it does not handle need no key. GitHub does not pass secrets to workflows triggered by pull requests from forks, so the usage example skips the step for them with `if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository`. This also covers pull requests whose fork was deleted. The push to the base branch that the merge creates still sends an event. Runs that Dependabot triggers get no Actions secrets either; in the usage example, those are Dependabot closing its own pull requests, which the action does not send. A workflow that sends events for Dependabot's runs, for example one that runs on pushes to all branches, including Dependabot's, fails for them: skip the step with `if: github.actor != 'dependabot[bot]'`, or also store the key as a Dependabot secret.
+### Runs without secrets
+
+The step fails when it has an event to send and `integration-key` is empty; events it does not handle need no key. Two kinds of runs get no secrets:
+
+- **Pull requests from forks**: GitHub does not pass secrets to workflows triggered by them, so the usage example skips the step for them with `if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository`. This also covers pull requests whose fork was deleted. The push to the base branch that the merge creates still sends an event.
+- **Dependabot**: runs that Dependabot triggers get no Actions secrets either. In the usage example, those are Dependabot closing its own pull requests, which the action does not send. A workflow that sends events for Dependabot's runs, for example one that runs on pushes to all branches, including Dependabot's, fails for them: skip the step with `if: github.actor != 'dependabot[bot]'`, or also store the key as a Dependabot secret.
 
 ## What is sent to ilert
 
@@ -131,17 +136,18 @@ One `POST` request to `https://api.ilert.com/api/deployment-events` with a JSON 
 | `links` | push: the compare view, the repository and the user's profile; pull request: the pull request, and the profiles of who merged and who opened it; custom event: the workflow run |
 | `customDetails` | `ilertDeploymentEventsAction: true` and `githubActionVersion`; for a merged pull request also its description (`body`), `repo`, `commits`, `review_comments`, `additions`, `deletions` and `changed_files` |
 
-ilert accepts request bodies of up to 250 KiB, and less for text with many quotes, backslashes or `<`, `>` and `&` characters, which take more space once ilert has processed them. When a pull request description is too long, the action cuts its end so that the event fits.
-
-The step fails if ilert answers with any status other than `202 Accepted`, if the request fails, or if it takes longer than 30 seconds. The error message includes the status and the response body; the integration key is masked in the log. ilert accepts the request before it checks whether the key is valid (it rejects only a missing key, with `400`), so a `202` also comes back for a wrong or rotated key: check **Alerting** → **Deployment events** in ilert to confirm that events arrive.
-
-ilert limits how many deployment events one integration key can send per minute and answers `429 Too Many Requests` above that limit, for example when many jobs of a matrix send events at once. The action does not retry. To keep a failed notification from failing the workflow, set `continue-on-error: true` on the step.
+- **Size**: ilert accepts request bodies of up to 250 KiB, and less for text with many quotes, backslashes or `<`, `>` and `&` characters, which take more space once ilert has processed them. When a pull request description is too long, the action cuts its end so that the event fits.
+- **Failures**: the step fails if ilert answers with any status other than `202 Accepted`, if the request fails, or if it takes longer than 30 seconds. The error message includes the status and the response body; the integration key is masked in the log.
+- **Wrong keys**: ilert accepts the request before it checks whether the key is valid (it rejects only a missing key, with `400`), so a `202` also comes back for a wrong or rotated key. Check **Alerting** → **Deployment events** in ilert to confirm that events arrive.
+- **Rate limit**: ilert limits how many deployment events one integration key can send per minute and answers `429 Too Many Requests` above that limit, for example when many jobs of a matrix send events at once. The action does not retry. To keep a failed notification from failing the workflow, set `continue-on-error: true` on the step.
 
 ## Requirements
 
 - A deployment pipeline in ilert and its integration key. See [GitHub deployment pipelines](https://docs.ilert.com/integrations/deployment-integrations/github) in the ilert docs. Store the key as a repository or organization secret, for example `ILERT_DEPLOYMENT_PIPELINE_INTEGRATION_KEY`.
 - A runner that supports the `node24` runtime: GitHub-hosted runners, or self-hosted runners on [runner v2.328.0 or later](https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/). Node.js 24 does not run on macOS 13.4 and earlier, and is not officially supported on ARM32.
-- Outbound HTTPS from the runner to `api.ilert.com`. Behind a proxy, the action uses `HTTPS_PROXY` (or `HTTP_PROXY` if `HTTPS_PROXY` is not set) and `NO_PROXY`, or their lowercase forms, on runner v2.333.0 or later. On older runners, also set `NODE_USE_ENV_PROXY: 1` in the step's `env`. Requests are tunneled through the proxy and check the certificate of `api.ilert.com`, so a proxy that inspects TLS traffic needs its CA certificate: set `NODE_EXTRA_CA_CERTS` in the step's `env` to the path of a PEM file with the certificate, or set `NODE_OPTIONS: --use-system-ca` in the step's `env` if the certificate is in the runner's system trust store.
+- Outbound HTTPS from the runner to `api.ilert.com`. Behind a proxy:
+  - The action uses `HTTPS_PROXY` (or `HTTP_PROXY` if `HTTPS_PROXY` is not set) and `NO_PROXY`, or their lowercase forms, on runner v2.333.0 or later. On older runners, also set `NODE_USE_ENV_PROXY: 1` in the step's `env`.
+  - Requests are tunneled through the proxy and check the certificate of `api.ilert.com`, so a proxy that inspects TLS traffic needs its CA certificate. In the step's `env`, set `NODE_EXTRA_CA_CERTS` to the path of a PEM file with the certificate, or set `NODE_OPTIONS: --use-system-ca` if the certificate is in the runner's system trust store.
 
 The action does not use the `GITHUB_TOKEN`, so it needs no `permissions`.
 
@@ -157,12 +163,15 @@ Do not use `@master`: it is the development branch. The older `1.0.0` and `1.0.1
 
 ### Upgrading from 1.0.x
 
-Workflows that use `@master`, `@1.0.0` or `@1.0.1` can switch to `@v2`. 1.0.0 never sent an event: its tag lacks part of the axios dependency, so its step failed on every run with `Cannot find module …/axios/dist/node/axios.cjs`. Compared with 1.0.1, which `@master` ran as well, version 2 differs in these ways:
+Workflows that use `@master`, `@1.0.0` or `@1.0.1` can switch to `@v2`. 1.0.0 never sent an event: its tag lacks part of the axios dependency, so its step failed on every run with `Cannot find module …/axios/dist/node/axios.cjs`.
+
+Compared with 1.0.1, which `@master` ran as well, version 2 differs in these ways:
 
 - It runs on Node.js 24, so self-hosted runners need v2.328.0 or later.
-- When it has an event to send and `integration-key` is empty, the step fails before anything is sent, with `Input required and not supplied: integration-key`. 1.0.1 sent the event with the empty key, which ilert rejects, so its step failed with `Request failed with status code 400`. Skip the step for runs that get no secrets, as described in [Handled events](#handled-events).
+- When it has an event to send and `integration-key` is empty, the step fails before anything is sent, with `Input required and not supplied: integration-key`. 1.0.1 sent the event with the empty key, which ilert rejects, so its step failed with `Request failed with status code 400`. Skip the step for runs that get no secrets, as described in [Runs without secrets](#runs-without-secrets).
 - Push summaries name the whole branch, `feature/x` instead of `x`, and tag pushes read `pushed tag <tag>` instead of `pushed branch <tag>`.
-- Behind a proxy, requests are tunneled; 1.0.1 sent them, with the integration key, to the proxy unencrypted. Version 2 reads the proxy variables listed in [Requirements](#requirements); 1.0.1 also read `ALL_PROXY` and the `npm_config_https_proxy` and `npm_config_proxy` variables, but not `HTTP_PROXY`. On runners before v2.333.0, version 2 connects directly unless the step sets `NODE_USE_ENV_PROXY: 1`.
+- Behind a proxy, requests are tunneled; 1.0.1 sent them, with the integration key, to the proxy unencrypted.
+- Version 2 reads the proxy variables listed in [Requirements](#requirements); 1.0.1 also read `ALL_PROXY` and the `npm_config_https_proxy` and `npm_config_proxy` variables, but not `HTTP_PROXY`. On runners before v2.333.0, version 2 connects directly unless the step sets `NODE_USE_ENV_PROXY: 1`.
 - A request that takes longer than 30 seconds fails the step; 1.0.1 had no timeout.
 - Pull request descriptions that are too long for ilert's API are shortened instead of being rejected.
 
