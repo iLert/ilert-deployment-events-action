@@ -110,7 +110,7 @@ The action has no outputs.
 | Trigger | When an event is sent | Summary |
 | --- | --- | --- |
 | `custom-event` input set | always | the `custom-event` text |
-| `push` | for every push the workflow runs on, branches and tags | `<user> pushed branch <branch> from <owner>/<repo>`, or `pushed tag <tag>` |
+| `push` | for every push the workflow runs on, branches and tags | `<user> pushed branch <branch> from <owner>/<repo>`, or `<user> pushed tag <tag> from <owner>/<repo>` |
 | `pull_request` | only when a pull request is closed and merged, so add `types: [closed]` | `PR merged - <owner>/<repo> <title>` |
 
 For any other event, or a pull request that is opened, updated or closed without merging, the action sends nothing and the step succeeds. Use the workflow's `on:` filters to choose the branches.
@@ -141,7 +141,7 @@ ilert limits how many deployment events one integration key can send per minute 
 
 - A deployment pipeline in ilert and its integration key. See [GitHub deployment pipelines](https://docs.ilert.com/integrations/deployment-integrations/github) in the ilert docs. Store the key as a repository or organization secret, for example `ILERT_DEPLOYMENT_PIPELINE_INTEGRATION_KEY`.
 - A runner that supports the `node24` runtime: GitHub-hosted runners, or self-hosted runners on [runner v2.328.0 or later](https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/). Node.js 24 does not run on macOS 13.4 and earlier, and is not officially supported on ARM32.
-- Outbound HTTPS from the runner to `api.ilert.com`. Behind a proxy, the action uses `HTTPS_PROXY` (or `HTTP_PROXY` if `HTTPS_PROXY` is not set) and `NO_PROXY`, or their lowercase forms, on runner v2.333.0 or later. On older runners, also set `NODE_USE_ENV_PROXY: 1` in the step's `env`. Requests are tunneled through the proxy and check the certificate of `api.ilert.com`, so a proxy that inspects TLS traffic needs its CA certificate in `NODE_EXTRA_CA_CERTS`.
+- Outbound HTTPS from the runner to `api.ilert.com`. Behind a proxy, the action uses `HTTPS_PROXY` (or `HTTP_PROXY` if `HTTPS_PROXY` is not set) and `NO_PROXY`, or their lowercase forms, on runner v2.333.0 or later. On older runners, also set `NODE_USE_ENV_PROXY: 1` in the step's `env`. Requests are tunneled through the proxy and check the certificate of `api.ilert.com`, so a proxy that inspects TLS traffic needs its CA certificate: set `NODE_EXTRA_CA_CERTS` in the step's `env` to the path of a PEM file with the certificate, or set `NODE_OPTIONS: --use-system-ca` if the certificate is in the runner's system trust store.
 
 The action does not use the `GITHUB_TOKEN`, so it needs no `permissions`.
 
@@ -160,8 +160,10 @@ Do not use `@master`: it is the development branch. The older `1.0.0` and `1.0.1
 Workflows that use `@master`, `@1.0.0` or `@1.0.1` can switch to `@v2`. Version 2 differs in these ways:
 
 - It runs on Node.js 24, so self-hosted runners need v2.328.0 or later.
-- When it has an event to send and `integration-key` is empty, the step fails; 1.0.x sent the event with an empty key. Skip the step for runs that get no secrets, as described in [Handled events](#handled-events).
-- Behind a proxy, requests are tunneled; 1.0.x sent them, with the integration key, to the proxy unencrypted. The proxy variables it reads are listed in [Requirements](#requirements).
+- When it has an event to send and `integration-key` is empty, the step fails before anything is sent, with `Input required and not supplied: integration-key`. 1.0.x sent the event with the empty key, which ilert rejects, so its step failed with `Request failed with status code 400`. Skip the step for runs that get no secrets, as described in [Handled events](#handled-events).
+- Push summaries name the whole branch, `feature/x` instead of `x`, and tag pushes read `pushed tag <tag>` instead of `pushed branch <tag>`.
+- Behind a proxy, requests are tunneled; 1.0.x sent them, with the integration key, to the proxy unencrypted. Version 2 reads the proxy variables listed in [Requirements](#requirements); 1.0.x also read `ALL_PROXY` and npm's proxy settings, but not `HTTP_PROXY`.
+- A request that takes longer than 30 seconds fails the step; 1.0.x had no timeout.
 - Pull request descriptions that are too long for ilert's API are shortened instead of being rejected.
 
 ## Contributing

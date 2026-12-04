@@ -15,7 +15,7 @@ Please include:
 - a description of the issue and its impact,
 - steps to reproduce, or a proof of concept.
 
-Reports are handled under ilert's [vulnerability disclosure policy](https://docs.ilert.com/trust-center/security/vulnerability-disclosure): we investigate every report and keep you informed about its status.
+Reports are handled in the same way as under ilert's [vulnerability disclosure policy](https://docs.ilert.com/trust-center/security/vulnerability-disclosure): we investigate every report and keep you informed about its status.
 
 ## Supported versions
 

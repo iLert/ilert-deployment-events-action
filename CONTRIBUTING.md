@@ -49,7 +49,7 @@ The action runs `dist/index.js`, so commit the rebuilt `dist/` together with any
 4. Write commit subjects in the imperative mood with a [Conventional Commits](https://www.conventionalcommits.org) type, for example `fix: name tag pushes correctly`.
 5. Make sure `npm test` passes and `dist/` is current, then open the pull request and fill in the template.
 
-A maintainer reviews every pull request. CI must pass before it is merged.
+A maintainer reviews every pull request and merges it only after CI has passed.
 
 ## Releases
 
