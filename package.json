@@ -14,7 +14,7 @@
     "url": "git+https://github.com/iLert/ilert-deployment-events-action.git"
   },
   "author": {
-    "name": "ilert GmbH",
+    "name": "ilert maintainers",
     "email": "support@ilert.com"
   },
   "license": "MIT",
