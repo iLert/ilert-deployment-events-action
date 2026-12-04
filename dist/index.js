@@ -322,6 +322,17 @@ function shorten(text) {
   return text.length > MAX_LOGGED_BODY_LENGTH ? `${text.slice(0, MAX_LOGGED_BODY_LENGTH)}...` : text;
 }
 
+// The reason a request failed is the innermost cause: fetch can nest it, as
+// in "Request was cancelled." around a proxy's refusal of the tunnel. A
+// cause without a message is described by its code.
+function failureReason(error) {
+  let cause = error.cause;
+  while (cause?.cause) {
+    cause = cause.cause;
+  }
+  return cause?.message || cause?.code;
+}
+
 // Sends the event and resolves with { status, body } when ilert accepts it
 // (HTTP 202). Throws on any other status and on network errors. The
 // integration key is never part of an error message.
@@ -341,8 +352,8 @@ async function sendDeploymentEvent(event, { userAgent, fetch = globalThis.fetch,
       signal: AbortSignal.timeout(timeoutMs)
     });
   } catch (error) {
-    const cause = error.cause?.message ?? error.cause?.code;
-    const detail = cause ? `${error.message} (${cause})` : error.message;
+    const reason = failureReason(error);
+    const detail = reason ? `${error.message} (${reason})` : error.message;
     throw new Error(`Sending the deployment event to ilert failed: ${redact(detail, secrets)}`);
   }
 

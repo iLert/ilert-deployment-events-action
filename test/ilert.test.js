@@ -74,6 +74,23 @@ describe("sendDeploymentEvent", () => {
     await assert.rejects(sendDeploymentEvent(event), /fetch failed \(getaddrinfo ENOTFOUND api\.ilert\.com\)/);
   });
 
+  it("reports the innermost cause of a network error", async () => {
+    globalThis.fetch = async () => {
+      const refusal = new Error("Proxy response (403) !== 200 when HTTP Tunneling");
+      throw new TypeError("fetch failed", { cause: new Error("Request was cancelled.", { cause: refusal }) });
+    };
+
+    await assert.rejects(sendDeploymentEvent(event), /fetch failed \(Proxy response \(403\) !== 200 when HTTP Tunneling\)$/);
+  });
+
+  it("reports the code of a cause without a message", async () => {
+    globalThis.fetch = async () => {
+      throw new TypeError("fetch failed", { cause: Object.assign(new AggregateError([], ""), { code: "ECONNREFUSED" }) });
+    };
+
+    await assert.rejects(sendDeploymentEvent(event), /fetch failed \(ECONNREFUSED\)$/);
+  });
+
   it("gives up after the timeout", async () => {
     globalThis.fetch = (url, init) => new Promise((resolve, reject) => {
       init.signal.addEventListener("abort", () => reject(init.signal.reason));
