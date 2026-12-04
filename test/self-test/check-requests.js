@@ -1,5 +1,3 @@
-// Checks the requests the self-test job sent to the ilert API stub.
-// Usage: node check-requests.js <stub log>
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 

@@ -1,10 +1,3 @@
-// Stand-in for https://api.ilert.com used by the self-test job in
-// .github/workflows/ci.yml. It answers POST /api/deployment-events with 202,
-// or with 500 when the integration key is "self-test-fail", and appends each
-// request to STUB_LOG as one JSON line.
-//
-// Environment: STUB_CERT, STUB_KEY (PEM files), STUB_LOG, STUB_READY (file
-// created once the server listens), STUB_PORT (default 443).
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:https";
 

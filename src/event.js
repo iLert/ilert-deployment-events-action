@@ -1,18 +1,11 @@
-// Builds the deployment event that is sent to the ilert API
-// (https://docs.ilert.com/integrations/deployment-integrations/api).
-
-// Size limits of ilert's deployment events API:
-// - request bodies over 250 KiB are rejected with HTTP 413;
-// - the body must also stay within 256 KiB once it is encoded as a JSON
-//   string with HTML-safe escaping, in which quotes, backslashes, <, > and &
-//   grow the most; larger bodies are rejected with HTTP 500.
-// MAX_ESCAPED_BYTES keeps 16 KiB of headroom below the second limit.
+// ilert answers 413 to bodies over 250 KiB, and 500 to bodies over 256 KiB
+// once encoded as a JSON string with HTML-safe escaping.
 export const MAX_REQUEST_BYTES = 250 * 1024;
 export const MAX_ESCAPED_BYTES = 256 * 1024 - 16 * 1024;
 
 const MAX_SUMMARY_LENGTH = 1024;
 
-// Shortens text to at most `max` UTF-16 code units without splitting a surrogate pair.
+// Does not split a surrogate pair.
 export function truncateSummary(text, max = MAX_SUMMARY_LENGTH) {
   if (text.length <= max) {
     return text;
@@ -48,7 +41,6 @@ export function buildCustomEvent({ summary, integrationKey, env, version, now })
   };
 }
 
-// "refs/heads/feature/x" -> "branch feature/x", "refs/tags/v1.2.3" -> "tag v1.2.3"
 function describeRef(ref) {
   if (ref.startsWith("refs/heads/")) {
     return `branch ${ref.slice("refs/heads/".length)}`;
@@ -95,10 +87,7 @@ export function buildPushEvent(payload, { integrationKey, version, now }) {
   };
 }
 
-// Length in bytes of str encoded as a JSON string with HTML-safe escaping:
-// quotes, backslashes, \b, \f, \n, \r and \t take 2 bytes; <, > and & take
-// 6 (\u003c), as do other control characters and U+2028/U+2029;
-// everything else is its UTF-8 length.
+// Byte length of str as a JSON string literal with HTML-safe escaping.
 export function escapedJsonStringBytes(str) {
   let bytes = 2;
   for (const ch of str) {
@@ -114,7 +103,6 @@ export function escapedJsonStringBytes(str) {
   return bytes;
 }
 
-// Sizes of the request body that is sent for the event, raw and escaped.
 export function eventSize(event) {
   const json = JSON.stringify(event);
   return { requestBytes: Buffer.byteLength(json, "utf8"), escapedBytes: escapedJsonStringBytes(json) };
@@ -125,8 +113,6 @@ export function fitsSizeLimits(event) {
   return requestBytes <= MAX_REQUEST_BYTES && escapedBytes <= MAX_ESCAPED_BYTES;
 }
 
-// Shortens event.customDetails.body to the longest prefix (whole characters)
-// with which the event fits the size limits.
 function truncateBodyToFit(event) {
   const body = event.customDetails.body;
   if (typeof body !== "string" || body === "" || fitsSizeLimits(event)) {
@@ -202,14 +188,11 @@ export function buildPullRequestEvent(payload, { integrationKey, version }) {
     ]
   };
 
-  // Stay within ilert's size limits by cutting the end of the PR description.
   truncateBodyToFit(deploymentEvent);
 
   return deploymentEvent;
 }
 
-// Returns the deployment event for this workflow run, or null when the
-// triggering event is not handled.
 export function buildDeploymentEvent({ eventName, payload, customEvent, integrationKey, env, version, now }) {
   if (typeof customEvent === "string" && customEvent !== "") {
     return buildCustomEvent({ summary: customEvent, integrationKey, env, version, now });

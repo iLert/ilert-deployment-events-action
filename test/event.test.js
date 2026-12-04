@@ -141,7 +141,6 @@ describe("size limit", () => {
     assert.ok(!body.includes("�"), "no replacement characters");
     assert.ok(!/[\uD800-\uDBFF]$/.test(body), "no dangling high surrogate");
 
-    // It is the longest such prefix: the same event with one more character does not fit.
     const longerBody = Array.from(originalBody).slice(0, Array.from(body).length + 1).join("");
     const longer = { ...event, customDetails: { ...event.customDetails, body: longerBody } };
     assert.ok(!fits(eventSize(longer)), "one more character would still fit");
@@ -173,8 +172,7 @@ describe("size limit", () => {
 });
 
 describe("escapedJsonStringBytes", () => {
-  // Expected values come from a reference encoder with HTML-safe escaping
-  // (Go's encoding/json).
+  // Expected values come from Go's encoding/json, which escapes HTML characters.
   it("matches HTML-safe JSON string escaping", () => {
     assert.equal(escapedJsonStringBytes(""), 2);
     assert.equal(escapedJsonStringBytes("ab"), 4);

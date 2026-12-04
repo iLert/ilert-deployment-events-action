@@ -1,5 +1,4 @@
 // Webhook payloads trimmed to the fields the action reads.
-// Shapes follow https://docs.github.com/en/webhooks/webhook-events-and-payloads
 
 export const NOW = new Date("2026-01-02T03:04:05.000Z");
 export const KEY = "test-integration-key";
@@ -57,7 +56,6 @@ export const RUN_ENV = {
   GITHUB_RUN_ID: "123456789"
 };
 
-// Replaces process.stdout.write while fn runs and returns what was written.
 export async function captureStdout(fn) {
   const original = process.stdout.write;
   let output = "";

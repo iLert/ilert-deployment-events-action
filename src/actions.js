@@ -1,8 +1,5 @@
-// The few runner interactions this action needs, implemented the same way
-// as in @actions/core, which would otherwise add about 1 MB of bundled HTTP
-// client code (undici, tunnel) that this action never calls.
-// Inputs: https://docs.github.com/en/actions/reference/workflows-and-actions/metadata-syntax#inputs
-// Commands: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands
+// Same behavior as @actions/core, without the ~1 MB of bundled HTTP client
+// code (undici, tunnel) it would add and this action never calls.
 import { EOL } from "node:os";
 
 function escapeData(value) {

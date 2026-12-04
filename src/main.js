@@ -7,8 +7,6 @@ import { VERSION } from "./version.js";
 
 const PROXY_VARIABLES = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"];
 
-// Same as the context of @actions/github: the event name comes from
-// GITHUB_EVENT_NAME, the webhook payload from the file at GITHUB_EVENT_PATH.
 function readGitHubContext(env = process.env) {
   let payload = {};
   const eventPath = env.GITHUB_EVENT_PATH;
@@ -26,9 +24,8 @@ const defaultSetGlobalProxy = typeof http.setGlobalProxyFromEnv === "function"
   ? (env) => http.setGlobalProxyFromEnv(env)
   : undefined;
 
-// Node's fetch ignores HTTP(S)_PROXY unless told to use them, either at startup
-// (NODE_USE_ENV_PROXY=1 or --use-env-proxy) or, from Node 24.14 on (bundled with
-// runner v2.333.0 and later), at runtime.
+// Node's fetch ignores HTTP(S)_PROXY unless enabled at startup (NODE_USE_ENV_PROXY=1,
+// --use-env-proxy) or, from Node 24.14 (runner v2.333.0), at runtime.
 export function useProxyFromEnv(env, { setGlobalProxy = defaultSetGlobalProxy, execArgv = process.execArgv } = {}) {
   if (!PROXY_VARIABLES.some((name) => env[name])) {
     return;
@@ -69,8 +66,8 @@ export async function run({ env = process.env } = {}) {
       core.info("No action taken. This event or action is not handled by this action.");
       return;
     }
-    // Checked only for events that are sent: runs triggered by forks or by Dependabot get no
-    // secrets, and some of their events, such as a pull request closed without merging, are not sent.
+    // Checked only for events that are sent, so that fork and Dependabot runs,
+    // which get no secrets, do not fail on events the action ignores.
     if (!integrationKey) {
       throw new Error("Input required and not supplied: integration-key");
     }
@@ -79,7 +76,7 @@ export async function run({ env = process.env } = {}) {
     const { status } = await sendDeploymentEvent(event, {
       userAgent: `ilert-deployment-events-action/${VERSION}`
     });
-    // The response body is not logged: it is not needed, and a line in it could be read as a workflow command.
+    // Do not log the response body: a line in it could be read as a workflow command.
     core.info(`ilert accepted the deployment event (HTTP ${status}).`);
   } catch (error) {
     core.setFailed(error.message);

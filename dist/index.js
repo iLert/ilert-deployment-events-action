@@ -33,11 +33,8 @@ const external_node_http_namespaceObject = __WEBPACK_EXTERNAL_createRequire(impo
 ;// CONCATENATED MODULE: external "node:os"
 const external_node_os_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("node:os");
 ;// CONCATENATED MODULE: ./src/actions.js
-// The few runner interactions this action needs, implemented the same way
-// as in @actions/core, which would otherwise add about 1 MB of bundled HTTP
-// client code (undici, tunnel) that this action never calls.
-// Inputs: https://docs.github.com/en/actions/reference/workflows-and-actions/metadata-syntax#inputs
-// Commands: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands
+// Same behavior as @actions/core, without the ~1 MB of bundled HTTP client
+// code (undici, tunnel) it would add and this action never calls.
 
 
 function escapeData(value) {
@@ -77,21 +74,14 @@ function setFailed(message) {
 }
 
 ;// CONCATENATED MODULE: ./src/event.js
-// Builds the deployment event that is sent to the ilert API
-// (https://docs.ilert.com/integrations/deployment-integrations/api).
-
-// Size limits of ilert's deployment events API:
-// - request bodies over 250 KiB are rejected with HTTP 413;
-// - the body must also stay within 256 KiB once it is encoded as a JSON
-//   string with HTML-safe escaping, in which quotes, backslashes, <, > and &
-//   grow the most; larger bodies are rejected with HTTP 500.
-// MAX_ESCAPED_BYTES keeps 16 KiB of headroom below the second limit.
+// ilert answers 413 to bodies over 250 KiB, and 500 to bodies over 256 KiB
+// once encoded as a JSON string with HTML-safe escaping.
 const MAX_REQUEST_BYTES = 250 * 1024;
 const MAX_ESCAPED_BYTES = 256 * 1024 - 16 * 1024;
 
 const MAX_SUMMARY_LENGTH = 1024;
 
-// Shortens text to at most `max` UTF-16 code units without splitting a surrogate pair.
+// Does not split a surrogate pair.
 function truncateSummary(text, max = MAX_SUMMARY_LENGTH) {
   if (text.length <= max) {
     return text;
@@ -127,7 +117,6 @@ function buildCustomEvent({ summary, integrationKey, env, version, now }) {
   };
 }
 
-// "refs/heads/feature/x" -> "branch feature/x", "refs/tags/v1.2.3" -> "tag v1.2.3"
 function describeRef(ref) {
   if (ref.startsWith("refs/heads/")) {
     return `branch ${ref.slice("refs/heads/".length)}`;
@@ -174,10 +163,7 @@ function buildPushEvent(payload, { integrationKey, version, now }) {
   };
 }
 
-// Length in bytes of str encoded as a JSON string with HTML-safe escaping:
-// quotes, backslashes, \b, \f, \n, \r and \t take 2 bytes; <, > and & take
-// 6 (\u003c), as do other control characters and U+2028/U+2029;
-// everything else is its UTF-8 length.
+// Byte length of str as a JSON string literal with HTML-safe escaping.
 function escapedJsonStringBytes(str) {
   let bytes = 2;
   for (const ch of str) {
@@ -193,7 +179,6 @@ function escapedJsonStringBytes(str) {
   return bytes;
 }
 
-// Sizes of the request body that is sent for the event, raw and escaped.
 function eventSize(event) {
   const json = JSON.stringify(event);
   return { requestBytes: Buffer.byteLength(json, "utf8"), escapedBytes: escapedJsonStringBytes(json) };
@@ -204,8 +189,6 @@ function fitsSizeLimits(event) {
   return requestBytes <= MAX_REQUEST_BYTES && escapedBytes <= MAX_ESCAPED_BYTES;
 }
 
-// Shortens event.customDetails.body to the longest prefix (whole characters)
-// with which the event fits the size limits.
 function truncateBodyToFit(event) {
   const body = event.customDetails.body;
   if (typeof body !== "string" || body === "" || fitsSizeLimits(event)) {
@@ -281,14 +264,11 @@ function buildPullRequestEvent(payload, { integrationKey, version }) {
     ]
   };
 
-  // Stay within ilert's size limits by cutting the end of the PR description.
   truncateBodyToFit(deploymentEvent);
 
   return deploymentEvent;
 }
 
-// Returns the deployment event for this workflow run, or null when the
-// triggering event is not handled.
 function buildDeploymentEvent({ eventName, payload, customEvent, integrationKey, env, version, now }) {
   if (typeof customEvent === "string" && customEvent !== "") {
     return buildCustomEvent({ summary: customEvent, integrationKey, env, version, now });
@@ -322,9 +302,7 @@ function shorten(text) {
   return text.length > MAX_LOGGED_BODY_LENGTH ? `${text.slice(0, MAX_LOGGED_BODY_LENGTH)}...` : text;
 }
 
-// The reason a request failed is the innermost cause: fetch can nest it, as
-// in "Request was cancelled." around a proxy's refusal of the tunnel. A
-// cause without a message is described by its code.
+// fetch can nest the real cause, e.g. a proxy's tunnel refusal inside "Request was cancelled.".
 function failureReason(error) {
   let cause = error.cause;
   while (cause?.cause) {
@@ -333,9 +311,6 @@ function failureReason(error) {
   return cause?.message || cause?.code;
 }
 
-// Sends the event and resolves with { status, body } when ilert accepts it
-// (HTTP 202). Throws on any other status and on network errors. The
-// integration key is never part of an error message.
 async function sendDeploymentEvent(event, { userAgent, fetch = globalThis.fetch, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
   const secrets = [event.apiKey];
 
@@ -369,8 +344,6 @@ async function sendDeploymentEvent(event, { userAgent, fetch = globalThis.fetch,
 ;// CONCATENATED MODULE: ./package.json
 const package_namespaceObject = {"rE":"2.0.0"};
 ;// CONCATENATED MODULE: ./src/version.js
-// The version is read from package.json and inlined into dist/index.js at
-// build time, so releases only need the version bumped in package.json.
 
 
 const VERSION = package_namespaceObject.rE;
@@ -385,8 +358,6 @@ const VERSION = package_namespaceObject.rE;
 
 const PROXY_VARIABLES = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"];
 
-// Same as the context of @actions/github: the event name comes from
-// GITHUB_EVENT_NAME, the webhook payload from the file at GITHUB_EVENT_PATH.
 function readGitHubContext(env = process.env) {
   let payload = {};
   const eventPath = env.GITHUB_EVENT_PATH;
@@ -404,9 +375,8 @@ const defaultSetGlobalProxy = typeof external_node_http_namespaceObject.setGloba
   ? (env) => external_node_http_namespaceObject.setGlobalProxyFromEnv(env)
   : undefined;
 
-// Node's fetch ignores HTTP(S)_PROXY unless told to use them, either at startup
-// (NODE_USE_ENV_PROXY=1 or --use-env-proxy) or, from Node 24.14 on (bundled with
-// runner v2.333.0 and later), at runtime.
+// Node's fetch ignores HTTP(S)_PROXY unless enabled at startup (NODE_USE_ENV_PROXY=1,
+// --use-env-proxy) or, from Node 24.14 (runner v2.333.0), at runtime.
 function useProxyFromEnv(env, { setGlobalProxy = defaultSetGlobalProxy, execArgv = process.execArgv } = {}) {
   if (!PROXY_VARIABLES.some((name) => env[name])) {
     return;
@@ -447,8 +417,8 @@ async function run({ env = process.env } = {}) {
       info("No action taken. This event or action is not handled by this action.");
       return;
     }
-    // Checked only for events that are sent: runs triggered by forks or by Dependabot get no
-    // secrets, and some of their events, such as a pull request closed without merging, are not sent.
+    // Checked only for events that are sent, so that fork and Dependabot runs,
+    // which get no secrets, do not fail on events the action ignores.
     if (!integrationKey) {
       throw new Error("Input required and not supplied: integration-key");
     }
@@ -457,7 +427,7 @@ async function run({ env = process.env } = {}) {
     const { status } = await sendDeploymentEvent(event, {
       userAgent: `ilert-deployment-events-action/${VERSION}`
     });
-    // The response body is not logged: it is not needed, and a line in it could be read as a workflow command.
+    // Do not log the response body: a line in it could be read as a workflow command.
     info(`ilert accepted the deployment event (HTTP ${status}).`);
   } catch (error) {
     setFailed(error.message);

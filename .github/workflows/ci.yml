@@ -8,7 +8,7 @@ on:
   workflow_call:
 
 permissions:
-  contents: read # checkout only
+  contents: read
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -47,9 +47,8 @@ jobs:
             exit 1
           fi
 
-  # Runs the committed action (uses: ./) on the runner's own Node 24 against a
-  # local HTTPS stub that answers for api.ilert.com, so no integration key is
-  # needed and nothing is sent to ilert.
+  # Runs the committed action against a local HTTPS stub for api.ilert.com, so no
+  # integration key is needed and nothing is sent to ilert.
   self-test:
     name: Self-test against a stub of the ilert API
     runs-on: ubuntu-latest
@@ -84,7 +83,6 @@ jobs:
           exit 1
 
       - name: Run the action (stub answers 202)
-        # The point is to run the checked-out tree. "$/" is not accepted by actionlint 1.7.12.
         uses: ./ # zizmor: ignore[self-repository]
         env:
           NODE_EXTRA_CA_CERTS: ${{ runner.temp }}/ilert-stub/cert.pem

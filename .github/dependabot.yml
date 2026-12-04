@@ -1,7 +1,6 @@
 version: 2
 updates:
-  # Pull requests from this ecosystem also need dist/ rebuilt (npm run build);
-  # the CI check "Check that dist matches the source" fails until it is.
+  # These pull requests also need dist/ rebuilt (npm run build), or the dist check fails.
   - package-ecosystem: npm
     directory: /
     schedule:
