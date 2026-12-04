@@ -133,7 +133,7 @@ One `POST` request to `https://api.ilert.com/api/deployment-events` with a JSON 
 
 ilert accepts request bodies of up to 250 KiB, and less for text with many quotes, backslashes or `<`, `>` and `&` characters, which take more space once ilert has processed them. When a pull request description is too long, the action cuts its end so that the event fits.
 
-The step fails if ilert answers with any status other than `202 Accepted`, if the request fails, or if it takes longer than 30 seconds. The error message includes the status and the response body; the integration key is masked in the log. ilert accepts the request before it checks the key, so a `202` also comes back for a wrong or rotated key: check **Alerting** → **Deployment events** in ilert to confirm that events arrive.
+The step fails if ilert answers with any status other than `202 Accepted`, if the request fails, or if it takes longer than 30 seconds. The error message includes the status and the response body; the integration key is masked in the log. ilert accepts the request before it checks whether the key is valid (it rejects only a missing key, with `400`), so a `202` also comes back for a wrong or rotated key: check **Alerting** → **Deployment events** in ilert to confirm that events arrive.
 
 ilert limits how many deployment events one integration key can send per minute and answers `429 Too Many Requests` above that limit, for example when many jobs of a matrix send events at once. The action does not retry. To keep a failed notification from failing the workflow, set `continue-on-error: true` on the step.
 
@@ -141,7 +141,7 @@ ilert limits how many deployment events one integration key can send per minute 
 
 - A deployment pipeline in ilert and its integration key. See [GitHub deployment pipelines](https://docs.ilert.com/integrations/deployment-integrations/github) in the ilert docs. Store the key as a repository or organization secret, for example `ILERT_DEPLOYMENT_PIPELINE_INTEGRATION_KEY`.
 - A runner that supports the `node24` runtime: GitHub-hosted runners, or self-hosted runners on [runner v2.328.0 or later](https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/). Node.js 24 does not run on macOS 13.4 and earlier, and is not officially supported on ARM32.
-- Outbound HTTPS from the runner to `api.ilert.com`. Behind a proxy, the action uses `HTTPS_PROXY` (or `HTTP_PROXY` if `HTTPS_PROXY` is not set) and `NO_PROXY`, or their lowercase forms, on runner v2.333.0 or later. On older runners, also set `NODE_USE_ENV_PROXY: 1` in the step's `env`. Requests are tunneled through the proxy and check the certificate of `api.ilert.com`, so a proxy that inspects TLS traffic needs its CA certificate: set `NODE_EXTRA_CA_CERTS` in the step's `env` to the path of a PEM file with the certificate, or set `NODE_OPTIONS: --use-system-ca` if the certificate is in the runner's system trust store.
+- Outbound HTTPS from the runner to `api.ilert.com`. Behind a proxy, the action uses `HTTPS_PROXY` (or `HTTP_PROXY` if `HTTPS_PROXY` is not set) and `NO_PROXY`, or their lowercase forms, on runner v2.333.0 or later. On older runners, also set `NODE_USE_ENV_PROXY: 1` in the step's `env`. Requests are tunneled through the proxy and check the certificate of `api.ilert.com`, so a proxy that inspects TLS traffic needs its CA certificate: set `NODE_EXTRA_CA_CERTS` in the step's `env` to the path of a PEM file with the certificate, or set `NODE_OPTIONS: --use-system-ca` in the step's `env` if the certificate is in the runner's system trust store.
 
 The action does not use the `GITHUB_TOKEN`, so it needs no `permissions`.
 
@@ -157,13 +157,13 @@ Do not use `@master`: it is the development branch. The older `1.0.0` and `1.0.1
 
 ### Upgrading from 1.0.x
 
-Workflows that use `@master`, `@1.0.0` or `@1.0.1` can switch to `@v2`. Version 2 differs in these ways:
+Workflows that use `@master`, `@1.0.0` or `@1.0.1` can switch to `@v2`. 1.0.0 never sent an event: its tag lacks part of the axios dependency, so its step failed on every run with `Cannot find module …/axios/dist/node/axios.cjs`. Compared with 1.0.1, which `@master` ran as well, version 2 differs in these ways:
 
 - It runs on Node.js 24, so self-hosted runners need v2.328.0 or later.
-- When it has an event to send and `integration-key` is empty, the step fails before anything is sent, with `Input required and not supplied: integration-key`. 1.0.x sent the event with the empty key, which ilert rejects, so its step failed with `Request failed with status code 400`. Skip the step for runs that get no secrets, as described in [Handled events](#handled-events).
+- When it has an event to send and `integration-key` is empty, the step fails before anything is sent, with `Input required and not supplied: integration-key`. 1.0.1 sent the event with the empty key, which ilert rejects, so its step failed with `Request failed with status code 400`. Skip the step for runs that get no secrets, as described in [Handled events](#handled-events).
 - Push summaries name the whole branch, `feature/x` instead of `x`, and tag pushes read `pushed tag <tag>` instead of `pushed branch <tag>`.
-- Behind a proxy, requests are tunneled; 1.0.x sent them, with the integration key, to the proxy unencrypted. Version 2 reads the proxy variables listed in [Requirements](#requirements); 1.0.x also read `ALL_PROXY` and npm's proxy settings, but not `HTTP_PROXY`.
-- A request that takes longer than 30 seconds fails the step; 1.0.x had no timeout.
+- Behind a proxy, requests are tunneled; 1.0.1 sent them, with the integration key, to the proxy unencrypted. Version 2 reads the proxy variables listed in [Requirements](#requirements); 1.0.1 also read `ALL_PROXY` and the `npm_config_https_proxy` and `npm_config_proxy` variables, but not `HTTP_PROXY`. On runners before v2.333.0, version 2 connects directly unless the step sets `NODE_USE_ENV_PROXY: 1`.
+- A request that takes longer than 30 seconds fails the step; 1.0.1 had no timeout.
 - Pull request descriptions that are too long for ilert's API are shortened instead of being rejected.
 
 ## Contributing
