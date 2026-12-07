@@ -1,0 +1,124 @@
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, as in package.json (for example 2.0.0)
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release
+  queue: max
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: Check the version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the branch, package.json and the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]; then
+            echo "::error::Releases are made from $DEFAULT_BRANCH, not from $GITHUB_REF_NAME."
+            exit 1
+          fi
+          if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::$VERSION is not a version (MAJOR.MINOR.PATCH, without a v)."
+            exit 1
+          fi
+          manifest="$(jq -r .version package.json)"
+          if [ "$VERSION" != "$manifest" ]; then
+            echo "::error::package.json has version $manifest, not $VERSION."
+            exit 1
+          fi
+          if output="$(gh api "repos/$REPO/git/ref/tags/v$VERSION" 2>&1)"; then
+            echo "::error::Tag v$VERSION exists already."
+            exit 1
+          fi
+          if ! grep -q 'HTTP 404' <<< "$output"; then
+            echo "$output"
+            echo "::error::Could not check whether tag v$VERSION exists."
+            exit 1
+          fi
+
+  ci:
+    name: CI
+    needs: check
+    uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository]
+    permissions:
+      contents: read
+
+  release:
+    name: Tag, create the GitHub release and move the major tag
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: v${{ inputs.version }}
+    steps:
+      - name: Create the tag and the release
+        run: |
+          # gh release view also finds a draft release by the tag it would get when published.
+          if draft="$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null)"; then
+            if [ "$draft" = true ]; then
+              echo "::error::A draft release for $TAG exists. Delete it, then use Re-run failed jobs: this job creates the tag and the release."
+              exit 1
+            fi
+            echo "Release $TAG exists already, leaving it unchanged."
+            exit 0
+          fi
+          # "Latest" stays on the highest version, so a fix for an older line does not take it.
+          tags="$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/v" --jq '.[].ref | ltrimstr("refs/tags/")')"
+          newest="$(printf '%s\n' "$tags" "$TAG" | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n 1)"
+          latest=false
+          if [ "$newest" = "$TAG" ]; then
+            latest=true
+          fi
+          gh release create "$TAG" --target "$GITHUB_SHA" --generate-notes --title "$TAG" --latest="$latest"
+
+      - name: Move the major tag
+        run: |
+          major="${TAG%%.*}"
+          newest="$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/$major." --jq '.[].ref | ltrimstr("refs/tags/")' \
+            | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n 1)"
+          if [ -z "$newest" ]; then
+            echo "::error::GitHub does not list the tag $TAG yet. Use Re-run failed jobs."
+            exit 1
+          fi
+          if [ "$newest" != "$TAG" ]; then
+            echo "::notice::$newest is newer than $TAG, so $major stays where it is."
+            exit 0
+          fi
+          if gh api "repos/$GH_REPO/git/ref/tags/$major" > /dev/null 2>&1; then
+            request=(--method PATCH "repos/$GH_REPO/git/refs/tags/$major" -f sha="$GITHUB_SHA" -F force=true)
+          else
+            request=(--method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$major" -f sha="$GITHUB_SHA")
+          fi
+          if ! gh api "${request[@]}" > /dev/null; then
+            echo "::error::Could not move $major to $TAG, for example because GitHub does not let GITHUB_TOKEN move a tag across changes to .github/workflows. Move it by hand: git push --force origin $GITHUB_SHA:refs/tags/$major"
+            exit 1
+          fi
+          echo "$major now points to $GITHUB_SHA ($TAG)."
