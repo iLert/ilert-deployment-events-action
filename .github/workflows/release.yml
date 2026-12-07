@@ -1,4 +1,4 @@
-name: Release
+name: release
 
 on:
   workflow_dispatch:
@@ -81,13 +81,18 @@ jobs:
     steps:
       - name: Create the tag and the release
         run: |
-          if gh release view "$TAG" > /dev/null 2>&1; then
+          # gh release view also finds a draft release by the tag it would get when published.
+          if draft="$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null)"; then
+            if [ "$draft" = true ]; then
+              echo "::error::A draft release for $TAG exists. Delete it, then use Re-run failed jobs: this job creates the tag and the release."
+              exit 1
+            fi
             echo "Release $TAG exists already, leaving it unchanged."
             exit 0
           fi
           # "Latest" stays on the highest version, so a fix for an older line does not take it.
-          newest="$( { gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/v" --jq '.[].ref | ltrimstr("refs/tags/")'; echo "$TAG"; } \
-            | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n 1)"
+          tags="$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/v" --jq '.[].ref | ltrimstr("refs/tags/")')"
+          newest="$(printf '%s\n' "$tags" "$TAG" | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n 1)"
           latest=false
           if [ "$newest" = "$TAG" ]; then
             latest=true
@@ -99,6 +104,10 @@ jobs:
           major="${TAG%%.*}"
           newest="$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/$major." --jq '.[].ref | ltrimstr("refs/tags/")' \
             | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n 1)"
+          if [ -z "$newest" ]; then
+            echo "::error::GitHub does not list the tag $TAG yet. Use Re-run failed jobs."
+            exit 1
+          fi
           if [ "$newest" != "$TAG" ]; then
             echo "::notice::$newest is newer than $TAG, so $major stays where it is."
             exit 0
