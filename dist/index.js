@@ -388,7 +388,13 @@ function useProxyFromEnv(env, { setGlobalProxy = defaultSetGlobalProxy, execArgv
     return;
   }
   if (setGlobalProxy) {
-    setGlobalProxy(env);
+    try {
+      setGlobalProxy(env);
+    } catch (error) {
+      // Not error.message: Node.js puts the whole proxy URL, password included, in some of them.
+      const variables = PROXY_VARIABLES.filter((name) => env[name]).join(", ");
+      throw new Error(`The proxy settings in ${variables} are not valid${error.code ? ` (${error.code})` : ""}. A proxy URL starts with http:// or https://, for example http://proxy.example.com:3128.`);
+    }
   } else {
     warning(`A proxy is configured, but Node.js ${process.version} cannot apply it at runtime. Set NODE_USE_ENV_PROXY=1 in the step's env, or update the runner to v2.333.0 or later.`);
   }

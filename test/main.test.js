@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import http from "node:http";
 import { join } from "node:path";
 import { after, afterEach, beforeEach, describe, it, mock } from "node:test";
 import { run, useProxyFromEnv } from "../src/main.js";
@@ -134,6 +135,18 @@ describe("run", () => {
     assert.equal(fetch.mock.callCount(), 0);
     assert.match(output, /::error::Input required and not supplied: integration-key/);
   });
+
+  it("fails on a proxy URL that is not valid, without logging it", { skip: typeof http.setGlobalProxyFromEnv !== "function" && "needs http.setGlobalProxyFromEnv" }, async () => {
+    const fetch = mock.fn();
+    globalThis.fetch = fetch;
+
+    const output = await captureStdout(() => run({ env: envFor("push", pushPayload(), { HTTPS_PROXY: "http://user:s3cret@[proxy.example.com:3128" }) }));
+
+    assert.equal(process.exitCode, 1);
+    assert.equal(fetch.mock.callCount(), 0);
+    assert.match(output, /^::error::The proxy settings in HTTPS_PROXY are not valid/m);
+    assert.doesNotMatch(output, /s3cret/);
+  });
 });
 
 describe("useProxyFromEnv", () => {
@@ -171,6 +184,17 @@ describe("useProxyFromEnv", () => {
       assert.equal(output, "");
     });
   }
+
+  it("fails on a proxy URL that Node.js rejects, without logging the URL", () => {
+    const env = { HTTPS_PROXY: "http://user:s3cret@[proxy.example.com:3128" };
+    const setGlobalProxy = () => {
+      throw Object.assign(new Error(env.HTTPS_PROXY), { code: "ERR_PROXY_INVALID_CONFIG" });
+    };
+
+    assert.throws(() => useProxyFromEnv(env, { setGlobalProxy, execArgv: [] }), {
+      message: "The proxy settings in HTTPS_PROXY are not valid (ERR_PROXY_INVALID_CONFIG). A proxy URL starts with http:// or https://, for example http://proxy.example.com:3128."
+    });
+  });
 
   it("warns when Node.js cannot apply the proxy at runtime", async () => {
     const output = await captureStdout(async () => useProxyFromEnv(proxy, { setGlobalProxy: null, execArgv: [] }));
